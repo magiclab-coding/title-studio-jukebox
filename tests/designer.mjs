@@ -14,6 +14,7 @@ const fit = (value, font, px, width) => {
   return {
     text: text.length > max ? text.slice(0, Math.max(0, max - 1)) + '…' : text,
     truncated: text.length > max,
+    width: Math.min(text.length, max) * px * 0.6,
   };
 };
 const sample = {
@@ -31,6 +32,29 @@ const sample = {
   showRpm: true,
   showNumber: true,
 };
+
+test('el fondo de una capa baja abarca el texto y tapa la línea inferior', () => {
+  const artist = {
+    ...tools.element('text', 'artist'),
+    y: 73,
+    height: 4,
+    baseline: 'alphabetic',
+    backgroundRole: 'paper',
+  };
+  for (const y of [62, 73, 76]) {
+    const line = { ...tools.element('line'), x: 0, y, width: 300, height: 2 };
+    const card = { ...sample, customDesign: { elements: [line, artist] } };
+    const fitText = (...args) => ({ ...fit(...args), ascent: 15, descent: 4 });
+    const svg = tools.render(card, { width: 76, height: 38 }, { fit: fitText });
+    const root = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const rect = root.querySelector('[data-text-background]');
+    assert.equal(rect.getAttribute('fill'), sample.paper);
+    assert.ok(rect.parentElement.previousElementSibling.querySelector('path'));
+    const top = artist.y + Number(rect.getAttribute('y'));
+    const bottom = top + Number(rect.getAttribute('height'));
+    assert.ok(y + 1 > top && y + 1 < bottom);
+  }
+});
 
 test('la tinta automática persiste y contrasta con el papel, la cartela y el fondo propio', () => {
   const colors = context.StudioColorTools;
