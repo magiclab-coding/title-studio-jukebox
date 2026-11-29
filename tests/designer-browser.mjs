@@ -131,16 +131,15 @@ try {
           '0.65',
         );
         const emptySlot = canvas.locator('.empty-slot').first();
-        assert.equal(await emptySlot.locator('text').textContent(), 'Nueva tarjeta');
+        assert.equal(await emptySlot.textContent(), '');
+        assert.match(await emptySlot.getAttribute('aria-label'), /Añadir tarjeta/);
         assert.ok(
           await emptySlot.evaluate((slot) => {
             const border = slot.getBoundingClientRect();
-            const text = slot.querySelector('text').getBoundingClientRect();
+            const icon = slot.querySelector('path').getBoundingClientRect();
             return (
-              text.top >= border.top &&
-              text.bottom <= border.bottom &&
-              text.left >= border.left &&
-              text.right <= border.right
+              Math.abs((icon.top + icon.bottom - border.top - border.bottom) / 2) < 1 &&
+              Math.abs((icon.left + icon.right - border.left - border.right) / 2) < 1
             );
           }),
         );
@@ -159,6 +158,33 @@ try {
           .getByRole('button', { name: 'Impresión y salida', exact: true })
           .click();
         const printViewport = page.locator('.print-sheet-viewport');
+        const gap = page.getByLabel('Separación · mm');
+        const bleedToggle = page.getByRole('checkbox', { name: /Extender fondo 1 mm/ });
+        await gap.fill('0');
+        await rail.getByRole('button', { name: /Composici[oó]n/ }).click();
+        const label = canvas.locator('.positioned-label').first();
+        await page.getByLabel('Zoom de composición').selectOption('1.5');
+        await label.click();
+        await label.click();
+        assert.equal(await label.evaluate((el) => getComputedStyle(el).outlineOffset), '-2px');
+        await label.screenshot({ path: '.test-artifacts/seleccion-movil.png' });
+        await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
+        await gap.fill('3');
+        assert.equal(await bleedToggle.isDisabled(), true);
+        const marks = printViewport.locator('.print-marks line');
+        const edgeOnly = await marks.count();
+        await gap.fill('4');
+        assert.equal(await bleedToggle.isEnabled(), true);
+        assert.ok((await marks.count()) > edgeOnly);
+        assert.equal(await printViewport.locator('.print-bleeds rect').count(), 0);
+        await bleedToggle.check();
+        const bleedRect = printViewport.locator('.print-bleeds rect').first();
+        await bleedRect.waitFor();
+        const [bleedX, bleedY, bleedWidth, bleedHeight] = await bleedRect.evaluate((el) =>
+          ['x', 'y', 'width', 'height'].map((name) => Number(el.getAttribute(name))),
+        );
+        assert.equal(bleedWidth, 78);
+        assert.equal(bleedHeight, 40);
         const mark = printViewport.locator('.print-marks line').first();
         await mark.waitFor({ state: 'attached' });
         const overlay = printViewport.locator('.print-marks');
@@ -178,7 +204,7 @@ try {
         await mark.waitFor({ state: 'detached' });
         await guideToggle.check();
         await printViewport.locator('.paper-sheet').screenshot({
-          path: '.test-artifacts/marcas-corte-movil.png',
+          path: '.test-artifacts/marcas-y-sangrado-movil.png',
         });
         await pinch(printViewport, 75);
         assert.equal(
@@ -201,6 +227,11 @@ try {
         const pt = (n) => ((n * 72) / 25.4).toFixed(5);
         assert.ok(
           pdfBytes.includes(`${pt(pdfX1)} ${pt(297 - pdfY1)} m ${pt(pdfX2)} ${pt(297 - pdfY2)} l`),
+        );
+        assert.ok(
+          pdfBytes.includes(
+            `${pt(bleedX)} ${pt(297 - bleedY - bleedHeight)} ${pt(78)} ${pt(40)} re f Q`,
+          ),
         );
         await page
           .locator('.icon-rail')

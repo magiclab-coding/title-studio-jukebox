@@ -404,23 +404,13 @@
                                 ((slot.index % (printCols * printRows)) + 1)
                               "
                             >
-                              <svg viewBox="0 0 100 43" aria-hidden="true" focusable="false">
+                              <svg viewBox="0 0 100 44" aria-hidden="true" focusable="false">
                                 <path
-                                  d="M44 13h12m-6-6v12"
+                                  d="M41 22h18m-9-9v18"
                                   fill="none"
                                   stroke="currentColor"
-                                  stroke-width="1.6"
+                                  stroke-width="2"
                                 />
-                                <text
-                                  x="50"
-                                  y="34"
-                                  text-anchor="middle"
-                                  fill="currentColor"
-                                  font-size="13"
-                                  font-family="Arial, sans-serif"
-                                >
-                                  Nueva tarjeta
-                                </text>
                               </svg>
                             </button>
                             <article
@@ -1555,6 +1545,14 @@
                       ><input type="checkbox" v-model="settings.guides" /> Marcas de centrado y
                       corte</label
                     >
+                    <label class="check">
+                      <input
+                        type="checkbox"
+                        v-model="settings.bleed"
+                        :disabled="!printHasGutters"
+                      />
+                      Extender fondo 1 mm<span v-if="!printHasGutters"> (requiere 4 mm)</span>
+                    </label>
                     <div class="print-summary">
                       <b>{{ printCards.length }} etiquetas · {{ pageCount }} hoja(s)</b
                       ><span>{{ printCols }} columnas × {{ printRows }} filas por página</span>
@@ -1594,6 +1592,22 @@
                         class="paper-sheet"
                         :style="{ ...sheetStyle, '--preview-zoom': printZoom }"
                       >
+                        <svg
+                          v-if="printBleeds.length"
+                          class="print-bleeds"
+                          v-bind="{ viewBox: '0 0 ' + dimensions.join(' ') }"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            v-for="({ x, y, width, height, fill }, index) in printBleeds"
+                            :key="index"
+                            :x="x"
+                            :y="y"
+                            :width="width"
+                            :height="height"
+                            :fill="fill"
+                          />
+                        </svg>
                         <div
                           v-for="(item, i) in previewItems"
                           :key="i"

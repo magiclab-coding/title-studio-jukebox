@@ -153,7 +153,10 @@ el espacio de la capa.
 El selector de escala y los botones − y + están disponibles en Composición.
 En móvil, el pellizco con dos dedos también cambia la escala en Composición e
 Impresión, hasta el 600 %. **Marcas de centrado y corte** añade referencias
-en los márgenes de la vista previa y del PDF. El PDF conserva las medidas
+en los márgenes de la vista previa y del PDF. Con una separación de al menos
+4 mm, también aparecen marcas en los huecos entre tarjetas contiguas.
+La opción **Extender fondo 1 mm** añade sangrado del color de papel alrededor
+del corte con esa misma separación mínima. El PDF conserva las medidas
 físicas configuradas. **Ajustes del proyecto → Cambios recientes** muestra la
 versión instalada y el historial incluido en esa compilación.
 

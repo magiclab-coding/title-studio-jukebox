@@ -1433,7 +1433,7 @@ textarea {
 }
 .positioned-label.selected {
   outline: 2px solid #b9553b;
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 .drag-toolbar {
   position: absolute;
@@ -1496,7 +1496,8 @@ textarea {
 .pinch-enabled {
   touch-action: pan-x pan-y;
 }
-.print-marks {
+.print-marks,
+.print-bleeds {
   position: absolute;
   inset: 0;
   pointer-events: none;
