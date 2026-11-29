@@ -875,7 +875,6 @@ createApp({
     function restore(s) {
       if (!Array.isArray(s.collections) || !s.collections.length) throw Error('Copia no válida');
       hydrating = true;
-      Vue.nextTick(() => (hydrating = false));
       collections.value = s.collections.map((group) => ({
         ...group,
         cards: group.cards.map(normalize),
@@ -906,6 +905,7 @@ createApp({
         zoom.value = Math.max(0.65, Math.min(3, Number(s.ui.zoom) || 1));
         if ([25, 50, 100].includes(s.ui.pageSize)) pageSize.value = s.ui.pageSize;
       }
+      Vue.nextTick(() => (hydrating = false));
     }
     // --- Listas de discos de vinilos y composiciones de salida ---
     function newCollection() {
@@ -1663,12 +1663,13 @@ createApp({
     };
     let lastGrid = gridLayout();
     watch(
-      () => [
-        ...dimensions.value,
-        settings.value.width,
-        settings.value.height,
-        settings.value.margin,
-        settings.value.gap,
+      [
+        () => dimensions.value[0],
+        () => dimensions.value[1],
+        () => settings.value.width,
+        () => settings.value.height,
+        () => settings.value.margin,
+        () => settings.value.gap,
       ],
       () => {
         const next = gridLayout();
@@ -2314,7 +2315,6 @@ createApp({
       try {
         validateBackup(s);
         hydrating = true;
-        Vue.nextTick(() => (hydrating = false));
         if (s.collections) {
           if (!s.collections.length || s.collections.some((c) => !Array.isArray(c.cards)))
             throw Error('Listas de discos no válidas');
@@ -2361,6 +2361,8 @@ createApp({
         notify('Copia cargada.');
       } catch (e) {
         notify(e.message);
+      } finally {
+        Vue.nextTick(() => (hydrating = false));
       }
     }
     // --- Salida física en PDF ---
