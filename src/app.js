@@ -1568,17 +1568,19 @@ createApp({
     // --- Geometría del papel y validación del formato ---
     const maxPaperSize = 1200;
     const customPaper = computed(() => settings.value.paper === 'custom');
-    const paperSizeValid = computed(() =>
-      !customPaper.value ||
-      [settings.value.paperWidth, settings.value.paperHeight].every(
-        (side) => Number.isFinite(side) && side >= 1 && side <= maxPaperSize,
-      ),
+    const paperSizeValid = computed(
+      () =>
+        !customPaper.value ||
+        [settings.value.paperWidth, settings.value.paperHeight].every(
+          (side) => Number.isFinite(side) && side >= 1 && side <= maxPaperSize,
+        ),
     );
     const dimensions = computed(() => {
       const s = settings.value;
-      const d = customPaper.value && paperSizeValid.value
-        ? [Math.min(s.paperWidth, s.paperHeight), Math.max(s.paperWidth, s.paperHeight)]
-        : { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[s.paper] || [210, 297];
+      const d =
+        customPaper.value && paperSizeValid.value
+          ? [Math.min(s.paperWidth, s.paperHeight), Math.max(s.paperWidth, s.paperHeight)]
+          : { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[s.paper] || [210, 297];
       return s.orientation === 'landscape' ? [d[1], d[0]] : d;
     });
     const printCols = computed(() =>
@@ -1661,7 +1663,13 @@ createApp({
     };
     let lastGrid = gridLayout();
     watch(
-      () => [...dimensions.value, settings.value.width, settings.value.height, settings.value.margin, settings.value.gap],
+      () => [
+        ...dimensions.value,
+        settings.value.width,
+        settings.value.height,
+        settings.value.margin,
+        settings.value.gap,
+      ],
       () => {
         const next = gridLayout();
         if (next.width >= 25 && next.height >= 12 && next.margin >= 0 && next.gap >= 0) {

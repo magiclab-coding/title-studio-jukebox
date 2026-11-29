@@ -251,7 +251,9 @@ try {
         await paperHeight.blur();
         await orientation.selectOption('landscape');
         assert.equal(await overlay.getAttribute('viewBox'), '0 0 240 180.5');
-        await page.locator('.print-controls').screenshot({ path: '.test-artifacts/papel-personalizado-movil.png' });
+        await page
+          .locator('.print-controls')
+          .screenshot({ path: '.test-artifacts/papel-personalizado-movil.png' });
         const customReady = page.waitForEvent('download');
         await pdf.click();
         const customPdf = await customReady;
