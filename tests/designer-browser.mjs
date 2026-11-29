@@ -165,7 +165,8 @@ try {
         const label = canvas.locator('.positioned-label').first();
         await page.getByLabel('Zoom de composición').selectOption('1.5');
         await label.click();
-        await label.click();
+        await canvas.locator('.composition-hint').click();
+        assert.match(await label.getAttribute('class'), /\bselected\b/);
         assert.equal(await label.evaluate((el) => getComputedStyle(el).outlineOffset), '-2px');
         await label.screenshot({ path: '.test-artifacts/seleccion-movil.png' });
         await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
@@ -233,6 +234,12 @@ try {
             `${pt(bleedX)} ${pt(297 - bleedY - bleedHeight)} ${pt(78)} ${pt(40)} re f Q`,
           ),
         );
+        assert.ok(
+          pdfBytes.includes(
+            `${pt(bleedX + 1)} ${pt(297 - 49.25)} m ${pt(bleedX + 1)} ${pt(297 - 50.75)} l`,
+          ),
+        );
+        assert.ok(pdfBytes.includes(`q ${pt(76)} 0 0 ${pt(38)}`));
         await page
           .locator('.icon-rail')
           .getByRole('button', { name: 'Discos', exact: true })
