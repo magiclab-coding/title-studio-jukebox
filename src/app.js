@@ -299,7 +299,11 @@ function measureLabelText(value, family, px) {
   let width;
   if (textMeasureContext) {
     textMeasureContext.font = '400 ' + px + 'px "' + family + '"';
-    width = textMeasureContext.measureText(text).width;
+    const measured = textMeasureContext.measureText(text);
+    width = Math.max(
+      measured.width,
+      (measured.actualBoundingBoxLeft || 0) + (measured.actualBoundingBoxRight || 0),
+    );
   } else {
     // Respaldo para exportaciones sin DOM; el navegador mide los glifos reales.
     width =
@@ -317,6 +321,7 @@ function measureLabelText(value, family, px) {
 function fitLabelText(value, family, px, available) {
   const text = String(value || '');
   if (measureLabelText(text, family, px) <= available) return { text, truncated: false };
+  if (measureLabelText('…', family, px) > available) return { text: '', truncated: true };
   const chars = Array.from(text);
   let low = 0,
     high = chars.length;
@@ -514,7 +519,7 @@ function makeSvg(c, settings) {
   if (c.artistInk === 'auto')
     artistFill = StudioColorTools.automaticInk(inkBackdrop(c, 'artistInk'));
   if (c.artistInk === 'transparent') artistFill = 'transparent';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${settings.width}mm" height="${settings.height}mm" viewBox="0 0 300 ${H}" role="img" aria-label="${esc(name + ' ' + c.a)}"><style>${fontCss}</style><rect width="300" height="${H}" fill="${paper}"/>${art}${tx(titleA, 37, titlePx)}${tx(name, 75, artistPx, artistFont, artistFill)}${tx(titleB, 112, titlePx)}${meta}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${settings.width}mm" height="${settings.height}mm" viewBox="0 0 300 ${H}" overflow="hidden" role="img" aria-label="${esc(name + ' ' + c.a)}"><style>${fontCss}</style><rect width="300" height="${H}" fill="${paper}"/>${art}${tx(titleA, 37, titlePx)}${tx(name, 75, artistPx, artistFont, artistFill)}${tx(titleB, 112, titlePx)}${meta}</svg>`;
 }
 
 // Los ejemplos solo se dibujan; nunca se guardan en el disco.
@@ -1742,7 +1747,9 @@ createApp({
       moveItem(id, target * capacity.value + row * printCols.value + col);
       return true;
     }
+    let cancelCardDrag;
     function dragStart(e, item) {
+      if (pinch || cancelCardDrag) return;
       // En móvil solo el asa inicia un arrastre; el resto permite desplazar la página.
       if (e.pointerType === 'touch' && !e.target.closest('.move-handle')) return;
       if (e.button !== 0 || e.target.closest('button:not(.move-handle),input')) return;
@@ -1763,6 +1770,7 @@ createApp({
         dragEdge.value = 0;
       };
       const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
         if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 10) return;
         if (!moved) {
           moved = true;
@@ -1849,6 +1857,8 @@ createApp({
       };
       // Un gesto cancelado restaura el estado; un gesto completo añade un solo deshacer.
       const stop = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        cancelCardDrag = null;
         clearEdge();
         dragActive.value = false;
         if (capture.hasPointerCapture?.(e.pointerId)) capture.releasePointerCapture(e.pointerId);
@@ -1866,9 +1876,35 @@ createApp({
         Vue.nextTick(() => (dragging = false));
         setTimeout(() => (suppressCardClick = false), 100);
       };
+      cancelCardDrag = () => stop({ type: 'pointercancel', pointerId: e.pointerId });
       window.addEventListener('pointermove', move, { passive: false });
       window.addEventListener('pointerup', stop);
       window.addEventListener('pointercancel', stop);
+    }
+    // --- Pellizco de dos dedos: cambia la vista, sin cambiar las medidas del papel. ---
+    const printZoom = ref(1);
+    let pinch;
+    const touchDistance = (touches) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    function startPinch(event, surface) {
+      if (event.touches.length !== 2 || !window.matchMedia('(pointer: coarse)').matches) return;
+      const distance = touchDistance(event.touches);
+      if (!distance) return;
+      cancelCardDrag?.();
+      const scale = surface === 'composition' ? zoom : printZoom;
+      pinch = { distance, initial: scale.value, scale };
+      if (event.cancelable) event.preventDefault();
+    }
+    function movePinch(event) {
+      if (!pinch || event.touches.length !== 2) return;
+      if (event.cancelable) event.preventDefault();
+      pinch.scale.value = Math.max(
+        0.65,
+        Math.min(3, pinch.initial * (touchDistance(event.touches) / pinch.distance)),
+      );
+    }
+    function endPinch(event) {
+      if (event.touches.length !== 2) pinch = null;
     }
     // --- Gestos de navegación lateral ---
     let gesture;
@@ -2516,6 +2552,11 @@ createApp({
       exportPdf,
       allNavigation,
       gestureStart,
+      startPinch,
+      movePinch,
+      endPinch,
+      printZoom,
+      releaseInfo: globalThis.StudioRelease || { version: '', recent: [] },
       gestureEnd,
       moveItem,
       cardKey,
