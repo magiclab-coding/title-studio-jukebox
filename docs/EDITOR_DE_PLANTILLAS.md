@@ -144,6 +144,15 @@ la plantilla. Al elegir una fuente, la vista previa actualiza las canciones o
 el artista, incluso si sus capas tienen una tipografía propia. El lápiz abre
 el editor de capas.
 
+El marco del texto seleccionado sigue las dimensiones del texto visible y
+crece desde el anclaje de su alineación. Los campos de ancho y alto siguen
+definiendo las dimensiones de la capa.
+
+En pantallas táctiles, un pellizco con dos dedos cambia la escala de la hoja
+en Composición y en la vista previa de Impresión. El PDF conserva las
+medidas físicas configuradas. **Ajustes del proyecto → Cambios recientes** muestra
+la versión instalada y el historial incluido en esa compilación.
+
 En **Color canciones**, **Color artista** y **Tinta** de una capa de texto,
 **Automático** conserva el tono complementario si alcanza un contraste de
 7:1. En los demás fondos de color usa blanco si su contraste llega a 2,5:1

@@ -1486,6 +1486,37 @@ textarea {
   width: 100%;
   height: 100%;
 }
+.positioned-svg svg,
+.print-preview-card svg {
+  overflow: hidden;
+}
+.print-sheet-viewport {
+  overflow: auto;
+}
+.print-sheet-viewport .paper-sheet {
+  width: calc(100% * var(--preview-zoom, 1));
+  max-width: calc(580px * var(--preview-zoom, 1));
+}
+@media (pointer: coarse) {
+  .composing .workspace-toolbar > .composition-zoom-controls {
+    display: none;
+  }
+  .pinch-surface {
+    touch-action: pan-x pan-y;
+  }
+}
+.settings-release {
+  margin-top: 24px;
+}
+.settings-release summary {
+  cursor: pointer;
+}
+.settings-release h4 {
+  margin-top: 12px;
+}
+.settings-release ul {
+  margin: 4px 0 0 20px;
+}
 .paper-sheet {
   max-width: 580px;
   margin: 0 auto;
