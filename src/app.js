@@ -283,12 +283,12 @@ const esc = (s) =>
   );
 // --- Renderizado común a pantalla, exportación e impresión ---
 // --- Medición compartida: el aviso y el SVG usan exactamente el mismo ajuste ---
-const textWidthCache = new Map();
+const textMetricsCache = new Map();
 let textMeasureContext;
-function measureLabelText(value, family, px) {
+function measureLabelMetrics(value, family, px) {
   const text = String(value || '');
   const key = family + '\0' + px + '\0' + text;
-  if (textWidthCache.has(key)) return textWidthCache.get(key);
+  if (textMetricsCache.has(key)) return textMetricsCache.get(key);
   if (textMeasureContext === undefined) {
     try {
       textMeasureContext = document.createElement('canvas').getContext?.('2d') || null;
@@ -297,6 +297,10 @@ function measureLabelText(value, family, px) {
     }
   }
   let width;
+  let ascent = px * 0.85,
+    descent = px * 0.25,
+    middle = px * 0.25,
+    central = px * 0.3;
   if (textMeasureContext) {
     const cssFamily = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/.test(family)
       ? family
@@ -307,6 +311,14 @@ function measureLabelText(value, family, px) {
       measured.width,
       (measured.actualBoundingBoxLeft || 0) + (measured.actualBoundingBoxRight || 0),
     );
+    if (Number.isFinite(measured.actualBoundingBoxAscent)) {
+      ascent = measured.actualBoundingBoxAscent;
+      descent = measured.actualBoundingBoxDescent;
+      // SVG centra «middle» en la altura de x y «central» en la caja de la fuente.
+      middle = (textMeasureContext.measureText('x').actualBoundingBoxAscent ?? px / 2) / 2;
+      if (Number.isFinite(measured.fontBoundingBoxAscent))
+        central = (measured.fontBoundingBoxAscent - measured.fontBoundingBoxDescent) / 2;
+    }
   } else {
     // Respaldo para exportaciones sin DOM; el navegador mide los glifos reales.
     width =
@@ -317,16 +329,18 @@ function measureLabelText(value, family, px) {
         0,
       ) * px;
   }
-  if (textWidthCache.size > 4000) textWidthCache.clear();
-  textWidthCache.set(key, width);
-  return width;
+  const metrics = { width, ascent, descent, middle, central };
+  if (textMetricsCache.size > 4000) textMetricsCache.clear();
+  textMetricsCache.set(key, metrics);
+  return metrics;
 }
+const measureLabelText = (value, family, px) => measureLabelMetrics(value, family, px).width;
 function fitLabelText(value, family, px, available) {
   const text = String(value || '');
   const result = (text, truncated) => ({
     text,
     truncated,
-    width: measureLabelText(text, family, px),
+    ...measureLabelMetrics(text, family, px),
   });
   if (measureLabelText(text, family, px) <= available) return result(text, false);
   if (measureLabelText('…', family, px) > available) return result('', true);
@@ -629,6 +643,8 @@ createApp({
       height: saved?.height || 38,
       rpm: '45 RPM',
       paper: 'A4',
+      paperWidth: 210,
+      paperHeight: 297,
       orientation: 'portrait',
       margin: 10,
       gap: 4,
@@ -859,7 +875,6 @@ createApp({
     function restore(s) {
       if (!Array.isArray(s.collections) || !s.collections.length) throw Error('Copia no válida');
       hydrating = true;
-      Vue.nextTick(() => (hydrating = false));
       collections.value = s.collections.map((group) => ({
         ...group,
         cards: group.cards.map(normalize),
@@ -890,6 +905,7 @@ createApp({
         zoom.value = Math.max(0.65, Math.min(3, Number(s.ui.zoom) || 1));
         if ([25, 50, 100].includes(s.ui.pageSize)) pageSize.value = s.ui.pageSize;
       }
+      Vue.nextTick(() => (hydrating = false));
     }
     // --- Listas de discos de vinilos y composiciones de salida ---
     function newCollection() {
@@ -1033,7 +1049,7 @@ createApp({
     });
     const fontRevision = ref(0);
     function refreshFontMetrics() {
-      textWidthCache.clear();
+      textMetricsCache.clear();
       fontRevision.value++;
     }
     if (document.fonts?.ready) {
@@ -1550,11 +1566,22 @@ createApp({
       notify('Último cambio deshecho');
     }
     // --- Geometría del papel y validación del formato ---
+    const maxPaperSize = 1200;
+    const customPaper = computed(() => settings.value.paper === 'custom');
+    const paperSizeValid = computed(
+      () =>
+        !customPaper.value ||
+        [settings.value.paperWidth, settings.value.paperHeight].every(
+          (side) => Number.isFinite(side) && side >= 1 && side <= maxPaperSize,
+        ),
+    );
     const dimensions = computed(() => {
-      const d = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[
-        settings.value.paper
-      ] || [210, 297];
-      return settings.value.orientation === 'landscape' ? [d[1], d[0]] : d;
+      const s = settings.value;
+      const d =
+        customPaper.value && paperSizeValid.value
+          ? [Math.min(s.paperWidth, s.paperHeight), Math.max(s.paperWidth, s.paperHeight)]
+          : { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[s.paper] || [210, 297];
+      return s.orientation === 'landscape' ? [d[1], d[0]] : d;
     });
     const printCols = computed(() =>
       Math.max(
@@ -1576,6 +1603,7 @@ createApp({
     );
     const validPrint = computed(
       () =>
+        paperSizeValid.value &&
         Number.isFinite(+settings.value.width) &&
         settings.value.width >= 25 &&
         settings.value.height >= 12 &&
@@ -1621,33 +1649,44 @@ createApp({
         });
       });
     }
-    // Al cambiar de papel se conserva el índice lógico de cada hueco, no su píxel.
+    // Cambiar la hoja conserva el índice lógico de cada hueco, incluso si temporalmente no cabe.
+    const gridLayout = () => {
+      const { width, height, margin, gap } = settings.value;
+      return {
+        width: Number(width),
+        height: Number(height),
+        margin: Number(margin),
+        gap: Number(gap),
+        cols: Math.max(1, printCols.value),
+        rows: Math.max(1, printRows.value),
+      };
+    };
+    let lastGrid = gridLayout();
     watch(
-      () =>
-        [
-          settings.value.orientation,
-          settings.value.paper,
-          settings.value.width,
-          settings.value.height,
-          settings.value.margin,
-          settings.value.gap,
-        ].join('|'),
-      (_, previous) => {
-        if (!hydrating && validPrint.value) {
-          const [orientation, paper, w, h, m, g] = previous.split('|'),
-            dims = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[paper] || [210, 297];
-          if (orientation === 'landscape') dims.reverse();
-          const cols = Math.max(1, Math.floor((dims[0] - 2 * m + +g) / (+w + +g))),
-            rows = Math.max(1, Math.floor((dims[1] - 2 * m + +g) / (+h + +g)));
-          compositions.value.forEach((c) => {
-            c.items.forEach((i) => {
-              const index =
-                (i.page || 0) * cols * rows +
-                Math.round((i.y - m) / (+h + +g)) * cols +
-                Math.round((i.x - m) / (+w + +g));
-              Object.assign(i, slotPosition(Math.max(0, index)));
-            });
-          });
+      [
+        () => dimensions.value[0],
+        () => dimensions.value[1],
+        () => settings.value.width,
+        () => settings.value.height,
+        () => settings.value.margin,
+        () => settings.value.gap,
+      ],
+      () => {
+        const next = gridLayout();
+        if (next.width >= 25 && next.height >= 12 && next.margin >= 0 && next.gap >= 0) {
+          if (!hydrating) {
+            const { width, height, margin, gap, cols, rows } = lastGrid;
+            for (const c of compositions.value) {
+              for (const i of c.items) {
+                const index =
+                  (i.page || 0) * cols * rows +
+                  Math.round((i.y - margin) / (height + gap)) * cols +
+                  Math.round((i.x - margin) / (width + gap));
+                Object.assign(i, slotPosition(Math.max(0, index)));
+              }
+            }
+          }
+          lastGrid = next;
         }
         printPage.value = 1;
       },
@@ -2276,7 +2315,6 @@ createApp({
       try {
         validateBackup(s);
         hydrating = true;
-        Vue.nextTick(() => (hydrating = false));
         if (s.collections) {
           if (!s.collections.length || s.collections.some((c) => !Array.isArray(c.cards)))
             throw Error('Listas de discos no válidas');
@@ -2323,6 +2361,8 @@ createApp({
         notify('Copia cargada.');
       } catch (e) {
         notify(e.message);
+      } finally {
+        Vue.nextTick(() => (hydrating = false));
       }
     }
     // --- Salida física en PDF ---
@@ -2535,6 +2575,9 @@ createApp({
       saveGroup,
       artistName,
       printJob,
+      customPaper,
+      paperSizeValid,
+      maxPaperSize,
       columnKeys,
       visibleColumns,
       mobileArtist,

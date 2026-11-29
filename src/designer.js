@@ -647,13 +647,19 @@
         if (background !== 'transparent' && m.text) {
           const width = Math.min(e.width, m.width + 8);
           const offset = { left: 0, center: width / 2, right: width }[e.align];
+          const shift = m[e.baseline] || 0;
+          const baseline = e.height / 2 + shift;
+          const top = Math.min(0, baseline - (m.ascent ?? m.px * 0.85) - 2);
+          const bottom = Math.max(e.height, baseline + (m.descent ?? m.px * 0.25) + 2);
           shape =
             '<rect data-text-background="true" x="' +
             (x - offset) +
+            '" y="' +
+            top +
             '" width="' +
             width +
             '" height="' +
-            e.height +
+            (bottom - top) +
             '" fill="' +
             background +
             '"/>' +
