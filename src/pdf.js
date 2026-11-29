@@ -1,13 +1,38 @@
 /* Self-contained PDF writer. Physical coordinates in points, no browser print layout.
    Labels are rasterized at 600 dpi; each canvas is released before the next label. */
 globalThis.StudioPDF = {
+  hasGutters({ gap }) {
+    return gap >= 4;
+  },
+  bleedAmount(s) {
+    return s.bleed && StudioPDF.hasGutters(s) ? 1 : 0;
+  },
+  // El sangrado solo añade papel de color. La imagen conserva su tamaño de corte.
+  bleeds(s, [paperWidth, paperHeight], items) {
+    const bleed = StudioPDF.bleedAmount(s);
+    if (!bleed) return [];
+    return items.flatMap(({ x, y, card }) => {
+      if (card.paper === 'transparent') return [];
+      const left = Math.max(0, x - bleed);
+      const top = Math.max(0, y - bleed);
+      return [
+        {
+          x: left,
+          y: top,
+          width: Math.min(paperWidth, x + s.width + bleed) - left,
+          height: Math.min(paperHeight, y + s.height + bleed) - top,
+          fill: /^#[0-9a-f]{6}$/i.test(card.paper) ? card.paper : '#ffffff',
+        },
+      ];
+    });
+  },
   // Coordenadas en mm. Cada segmento termina antes de la zona de las tarjetas.
-  marks({ width, height }, [paperWidth, paperHeight], items) {
+  marks(s, [paperWidth, paperHeight], items) {
     if (!items.length) return [];
-    const xEdges = [...new Set(items.flatMap(({ x }) => [x, x + width].map((v) => +v.toFixed(5))))];
-    const yEdges = [
-      ...new Set(items.flatMap(({ y }) => [y, y + height].map((v) => +v.toFixed(5)))),
-    ];
+    const { width, height, gap } = s;
+    const mm = (value) => +value.toFixed(5);
+    const xEdges = [...new Set(items.flatMap(({ x }) => [mm(x), mm(x + width)]))];
+    const yEdges = [...new Set(items.flatMap(({ y }) => [mm(y), mm(y + height)]))];
     const sides = [
       { depth: Math.min(...yEdges), extent: paperWidth, cuts: xEdges, point: (a, d) => [a, d] },
       {
@@ -25,8 +50,9 @@ globalThis.StudioPDF = {
       },
     ];
     const marks = [];
+    const bleed = StudioPDF.bleedAmount(s);
     for (const { depth, extent, cuts, point } of sides) {
-      const end = Math.min(depth - 0.7, 10);
+      const end = Math.min(depth - 0.7 - bleed, 10);
       const start = Math.max(Math.min(3, end / 2), end - 5);
       if (end - start < 0.6) continue;
       for (const position of cuts) {
@@ -38,6 +64,24 @@ globalThis.StudioPDF = {
         [...point(mid, start), ...point(mid, end)],
         [...point(mid - 1.25, middle), ...point(mid + 1.25, middle)],
       );
+    }
+    if (StudioPDF.hasGutters(s)) {
+      // Solo los huecos entre tarjetas vecinas llevan trazos interiores.
+      const clearance = 0.25 + bleed;
+      const slot = (x, y) => `${mm(x)},${mm(y)}`;
+      const occupied = new Set(items.map(({ x, y }) => slot(x, y)));
+      for (const { x, y } of items) {
+        if (occupied.has(slot(x + width + gap, y))) {
+          for (const edge of [y, y + height]) {
+            marks.push([x + width + clearance, edge, x + width + gap - clearance, edge]);
+          }
+        }
+        if (occupied.has(slot(x, y + height + gap))) {
+          for (const edge of [x, x + width]) {
+            marks.push([edge, y + height + clearance, edge, y + height + gap - clearance]);
+          }
+        }
+      }
     }
     return marks;
   },
@@ -75,6 +119,15 @@ globalThis.StudioPDF = {
     for (const items of pages) {
       const resources = [],
         commands = [];
+      for (const { x, y, width, height, fill } of StudioPDF.bleeds(s, dims, items)) {
+        const rgb = fill
+          .slice(1)
+          .match(/../g)
+          .map((channel) => (parseInt(channel, 16) / 255).toFixed(5));
+        commands.push(
+          `q ${rgb.join(' ')} rg ${pt(x)} ${pt(dims[1] - y - height)} ${pt(width)} ${pt(height)} re f Q`,
+        );
+      }
       for (const [index, item] of items.entries()) {
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil((s.width / 25.4) * 600);

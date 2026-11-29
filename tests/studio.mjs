@@ -119,6 +119,40 @@ for (const job of [compositionJob, collectionJob]) {
   }
 }
 assert.equal(context.StudioPDF.marks(collectionJob.s, collectionJob.dims, []).length, 0);
+const printGeometry = context.StudioPDF;
+for (const gap of [0, 3, 4, 8]) {
+  const settings = { width: 76, height: 38, gap, bleed: true };
+  const dims = [210, 297];
+  const cards = [
+    { x: 20, y: 10, card: { paper: '#ffdddd' } },
+    { x: 96 + gap, y: 10, card: { paper: '#ddffdd' } },
+    { x: 20, y: 48 + gap, card: { paper: 'transparent' } },
+  ];
+  const marks = printGeometry.marks(settings, dims, cards);
+  const betweenColumns = marks.filter(([x1, y1, x2]) => x1 > 96 && x2 < 96 + gap && y1 === 10);
+  const betweenRows = marks.filter(([x1, y1, , y2]) => x1 === 20 && y1 > 48 && y2 < 48 + gap);
+  const bleed = printGeometry.bleeds(settings, dims, cards);
+  assert.equal(betweenColumns.length, gap >= 4 ? 1 : 0);
+  assert.equal(betweenRows.length, gap >= 4 ? 1 : 0);
+  assert.equal(bleed.length, gap >= 4 ? 2 : 0);
+  assert.equal(printGeometry.bleeds({ ...settings, bleed: false }, dims, cards).length, 0);
+  if (gap >= 4) {
+    assert.equal(bleed[0].x, 19);
+    assert.equal(bleed[0].y, 9);
+    assert.equal(bleed[0].width, 78);
+    assert.equal(bleed[0].height, 40);
+    assert.equal(bleed[0].fill, '#ffdddd');
+    assert.equal(bleed[1].fill, '#ddffdd');
+    assert.equal(bleed[1].x - bleed[0].x - bleed[0].width, gap - 2);
+    assert.ok(betweenColumns[0][0] > bleed[0].x + bleed[0].width);
+    assert.ok(betweenColumns[0][2] < bleed[1].x);
+    const clipped = printGeometry.bleeds(settings, dims, [{ ...cards[0], x: 0, y: 0 }])[0];
+    assert.equal(clipped.x, 0);
+    assert.equal(clipped.y, 0);
+    assert.equal(clipped.width, 77);
+    assert.equal(clipped.height, 39);
+  }
+}
 app.composition.value.items[0].x = 23;
 await nextTick();
 // --- Recuperación completa y copias parciales ---
