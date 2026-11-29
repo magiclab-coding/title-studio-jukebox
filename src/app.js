@@ -298,7 +298,10 @@ function measureLabelText(value, family, px) {
   }
   let width;
   if (textMeasureContext) {
-    textMeasureContext.font = '400 ' + px + 'px "' + family + '"';
+    const cssFamily = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/.test(family)
+      ? family
+      : '"' + family.replace(/["\\]/g, '\\$&') + '"';
+    textMeasureContext.font = '400 ' + px + 'px ' + cssFamily;
     const measured = textMeasureContext.measureText(text);
     width = Math.max(
       measured.width,
@@ -320,8 +323,13 @@ function measureLabelText(value, family, px) {
 }
 function fitLabelText(value, family, px, available) {
   const text = String(value || '');
-  if (measureLabelText(text, family, px) <= available) return { text, truncated: false };
-  if (measureLabelText('…', family, px) > available) return { text: '', truncated: true };
+  const result = (text, truncated) => ({
+    text,
+    truncated,
+    width: measureLabelText(text, family, px),
+  });
+  if (measureLabelText(text, family, px) <= available) return result(text, false);
+  if (measureLabelText('…', family, px) > available) return result('', true);
   const chars = Array.from(text);
   let low = 0,
     high = chars.length;
@@ -331,7 +339,7 @@ function fitLabelText(value, family, px, available) {
     if (measureLabelText(candidate, family, px) <= available) low = mid;
     else high = mid - 1;
   }
-  return { text: chars.slice(0, low).join('').trimEnd() + '…', truncated: true };
+  return result(chars.slice(0, low).join('').trimEnd() + '…', true);
 }
 function labelAvailable(style, artist) {
   if (style === 'retro-stamp') return 210;
@@ -428,7 +436,7 @@ function makeSvg(c, settings) {
     const available = labelAvailable(c.style, y === 75);
     const fitted = fitLabelText(text, family, textSize(text, px), available);
     const binding = c.designBindings
-      ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" `
+      ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
     return `<text ${binding}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${textSize(text, px)}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
@@ -500,7 +508,7 @@ function makeSvg(c, settings) {
       line(75, 2) +
       `<rect x="${150 - centerHalf}" y="${59 * sy}" width="${centerHalf * 2}" height="${32 * sy}" rx="${16 * sy}" fill="${paper}"/><path d="M${150 - centerHalf + 10} ${56 * sy}H${150 + centerHalf - 10} M${150 - centerHalf + 10} ${94 * sy}H${150 + centerHalf - 10}" stroke="${decorationInk}"/>`;
   } else if (c.style === 'lines') {
-    art = `<path d="M8 ${75 * sy}H${150 - centerHalf} M${150 + centerHalf} ${75 * sy}H292" stroke="${decorationInk}" stroke-width="1.5"/>`;
+    art = `<path d="${c.designBindings ? `M8 ${75 * sy}H292` : `M8 ${75 * sy}H${150 - centerHalf} M${150 + centerHalf} ${75 * sy}H292`}" stroke="${decorationInk}" stroke-width="1.5"/>`;
   } else if (c.style === 'two') {
     art =
       line(55, 0.7) +
@@ -710,6 +718,21 @@ createApp({
       () => composition.value?.items.map(renderedCard).filter(Boolean) || [],
     );
     // --- Selección, navegación y estado temporal de la interfaz ---
+    const mobileTouch = window.matchMedia?.('(max-width: 900px) and (pointer: coarse)');
+    const pinchEnabled = ref(mobileTouch?.matches || false);
+    const minZoom = 0.65;
+    const maxZoom = computed(() => (pinchEnabled.value ? 6 : 3));
+    const zoomOptions = computed(() => [
+      0.65,
+      0.75,
+      1,
+      1.25,
+      1.5,
+      2,
+      2.5,
+      3,
+      ...(pinchEnabled.value ? [4, 5, 6] : []),
+    ]);
     const selected = ref(saved?.ui?.selected || cards.value[0]?.id),
       view = ref(
         ['compose', 'collection', 'templates', 'print', 'transfer', 'settings'].includes(
@@ -720,7 +743,7 @@ createApp({
       ),
       drawer = ref(false),
       mode = ref(saved?.ui?.mode === 'single' ? 'single' : 'grid'),
-      zoom = ref(Math.max(0.65, Math.min(3, Number(saved?.ui?.zoom) || 1))),
+      zoom = ref(Math.max(minZoom, Math.min(maxZoom.value, Number(saved?.ui?.zoom) || 1))),
       query = ref(''),
       templateFilter = ref('Todos'),
       saveStatus = ref('Todo guardado'),
@@ -1098,6 +1121,7 @@ createApp({
             ? draft.value
             : current.value,
     );
+    const styleFonts = computed(() => StudioTemplateTools.styleFonts(styleCard.value));
     function openStyle(onDraft = false, panel = 'edit') {
       defaultStyleId.value = '';
       stylePanel.value = panel;
@@ -1639,17 +1663,22 @@ createApp({
         ) * zoom.value,
       ),
     );
+    const dragPage = ref(null);
     const visiblePageNumbers = computed(() => {
       const count = Math.max(
         1,
         Math.min(3, Math.floor(((workspaceWidth.value || 300) + 16) / (pageWidth.value + 16))),
       );
-      const start = Math.min(composePage.value, Math.max(0, gridPages.value - count));
+      const start =
+        dragPage.value ?? Math.min(composePage.value, Math.max(0, gridPages.value - count));
       return Array.from({ length: Math.min(count, gridPages.value) }, (_, i) => start + i + 1);
     });
     if (Vue.onMounted)
       Vue.onMounted(() => {
         const measure = () => {
+          pinchEnabled.value = mobileTouch?.matches || false;
+          if (zoom.value > maxZoom.value) zoom.value = maxZoom.value;
+          if (printZoom.value > maxZoom.value) printZoom.value = maxZoom.value;
           workspaceWidth.value =
             document.querySelector('.canvas')?.clientWidth ||
             document.querySelector('main')?.clientWidth ||
@@ -1779,12 +1808,14 @@ createApp({
           selected.value = item.cardId;
           selectedItemId.value = item.id;
           actionCardId.value = null;
-          capture.setPointerCapture(e.pointerId);
+          dragPage.value = (visiblePageNumbers.value[0] || 1) - 1;
+          capture.setPointerCapture?.(e.pointerId);
           dragActive.value = true;
           el.classList.add('dragging');
         }
         ev.preventDefault();
         const sheets = [...document.querySelectorAll('.composition-sheet')];
+        if (!sheets.length) return;
         let best = 0,
           dist = Infinity;
         sheets.forEach((sheet, p) => {
@@ -1826,9 +1857,10 @@ createApp({
         const sheetPage = Number(sheets[best].dataset?.page ?? composePage.value);
         const firstRect = sheets[0].getBoundingClientRect();
         const lastRect = sheets[sheets.length - 1].getBoundingClientRect();
+        const viewport = capture.getBoundingClientRect?.();
         const direction = edgeDirection(ev.clientX, {
-          left: firstRect.left,
-          right: lastRect.right,
+          left: Math.max(firstRect.left, viewport?.left ?? firstRect.left),
+          right: Math.min(lastRect.right, viewport?.right ?? lastRect.right),
         });
         const edgePage = Number(
           (direction > 0 ? sheets[sheets.length - 1] : sheets[0]).dataset?.page ??
@@ -1850,7 +1882,12 @@ createApp({
             dragEdge.value = 0;
             edgeLatched = true;
             composePage.value = edgePage;
-            moveAcrossPage(item.id, direction, row);
+            if (moveAcrossPage(item.id, direction, row)) {
+              dragPage.value =
+                direction > 0
+                  ? Math.min(composePage.value, gridPages.value - sheets.length)
+                  : Math.max(0, composePage.value - sheets.length + 1);
+            }
           }, 650);
         } else if (!canTurn) clearEdge();
         moveItem(item.id, sheetPage * capacity.value + row * printCols.value + col);
@@ -1861,6 +1898,7 @@ createApp({
         cancelCardDrag = null;
         clearEdge();
         dragActive.value = false;
+        dragPage.value = null;
         if (capture.hasPointerCapture?.(e.pointerId)) capture.releasePointerCapture(e.pointerId);
         if (moved) {
           if (ev.type === 'pointercancel') restore(JSON.parse(before));
@@ -1887,9 +1925,10 @@ createApp({
     const touchDistance = (touches) =>
       Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
     function startPinch(event, surface) {
-      if (event.touches.length !== 2 || !window.matchMedia('(pointer: coarse)').matches) return;
+      if (event.touches.length !== 2 || !pinchEnabled.value) return;
       const distance = touchDistance(event.touches);
       if (!distance) return;
+      gesture = null;
       cancelCardDrag?.();
       const scale = surface === 'composition' ? zoom : printZoom;
       pinch = { distance, initial: scale.value, scale };
@@ -1899,8 +1938,8 @@ createApp({
       if (!pinch || event.touches.length !== 2) return;
       if (event.cancelable) event.preventDefault();
       pinch.scale.value = Math.max(
-        0.65,
-        Math.min(3, pinch.initial * (touchDistance(event.touches) / pinch.distance)),
+        minZoom,
+        Math.min(maxZoom.value, pinch.initial * (touchDistance(event.touches) / pinch.distance)),
       );
     }
     function endPinch(event) {
@@ -2345,6 +2384,15 @@ createApp({
                   (settings.value.height + settings.value.gap),
             })),
     );
+    const printMarks = computed(() =>
+      settings.value.guides && validPrint.value
+        ? StudioPDF.marks(
+            settings.value,
+            dimensions.value,
+            previewItems.value.map((item) => ({ ...item, x: item.x + printOffset.value })),
+          )
+        : [],
+    );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
       gridPages,
@@ -2524,6 +2572,7 @@ createApp({
       setStyleColor,
       inkBackdrop,
       setStyleFont,
+      styleFonts,
       styleCard,
       useTemplate,
       actionCardId,
@@ -2556,6 +2605,11 @@ createApp({
       movePinch,
       endPinch,
       printZoom,
+      printMarks,
+      pinchEnabled,
+      minZoom,
+      maxZoom,
+      zoomOptions,
       releaseInfo: globalThis.StudioRelease || { version: '', recent: [] },
       gestureEnd,
       moveItem,

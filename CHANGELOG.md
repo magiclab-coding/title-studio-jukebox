@@ -1,3 +1,10 @@
+# 7.31.0
+
+- Composición recupera los controles de escala y el arrastre entre hojas. En móvil también se puede ampliar con dos dedos hasta el 600 %.
+- El rótulo «Nueva tarjeta» se ajusta al hueco incluso con la escala reducida.
+- El fondo de texto cubre los elementos inferiores y los selectores de tipografía muestran la fuente que dibuja la vista previa.
+- La vista previa de Impresión y el PDF incorporan marcas de corte y centrado en los márgenes.
+
 # 7.30.0
 
 - Pellizco con dos dedos para ampliar o reducir las hojas en Composición e Impresión en móvil.

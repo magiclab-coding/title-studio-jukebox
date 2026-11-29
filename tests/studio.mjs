@@ -75,6 +75,7 @@ const context = {
 // --- Composición, geometría física e impresión ---
 vm.runInNewContext(readFileSync('src/components.js', 'utf8'), context);
 vm.runInNewContext(readFileSync('src/designer.js', 'utf8'), context);
+vm.runInNewContext(readFileSync('src/pdf.js', 'utf8'), context);
 vm.runInNewContext(readFileSync('src/app.js', 'utf8'), context);
 assert.equal(app.cards.value.length, 6);
 assert.equal(app.compositionCards.value.length, 0);
@@ -98,6 +99,26 @@ app.printSource.value = 'collection';
 const collectionJob = app.printJob();
 assert.equal(collectionJob.pages.flat().length, 6);
 assert.deepEqual([...collectionJob.dims], [297, 210]);
+// Las marcas comparten la colocación física final y no atraviesan ninguna tarjeta.
+for (const job of [compositionJob, collectionJob]) {
+  const items = job.pages[0];
+  const marks = context.StudioPDF.marks(job.s, job.dims, items);
+  assert.ok(marks.some(([x1, , x2]) => x1 === items[0].x && x1 === x2));
+  assert.ok(marks.some(([x1, , x2]) => x1 === job.dims[0] / 2 && x1 === x2));
+  for (const [x1, y1, x2, y2] of marks) {
+    assert.ok(x1 >= 0 && x2 <= job.dims[0] && y1 >= 0 && y2 <= job.dims[1]);
+    assert.ok(
+      items.every(
+        ({ x, y }) =>
+          Math.max(x1, x2) < x ||
+          Math.min(x1, x2) > x + job.s.width ||
+          Math.max(y1, y2) < y ||
+          Math.min(y1, y2) > y + job.s.height,
+      ),
+    );
+  }
+}
+assert.equal(context.StudioPDF.marks(collectionJob.s, collectionJob.dims, []).length, 0);
 app.composition.value.items[0].x = 23;
 await nextTick();
 // --- Recuperación completa y copias parciales ---
