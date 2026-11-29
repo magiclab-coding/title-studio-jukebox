@@ -1,3 +1,9 @@
+# 7.32.0
+
+- El marco de selección se dibuja dentro de la tarjeta y los huecos de Composición muestran solo el signo +.
+- Impresión añade marcas de corte entre tarjetas con una separación mínima de 4 mm.
+- La opción «Extender fondo 1 mm» añade sangrado al fondo en la vista previa y en el PDF a escala 1:1.
+
 # 7.31.0
 
 - Composición recupera los controles de escala y el arrastre entre hojas. En móvil también se puede ampliar con dos dedos hasta el 600 %.
