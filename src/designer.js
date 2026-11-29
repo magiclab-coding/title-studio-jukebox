@@ -124,6 +124,7 @@
       'font-weight',
       'data-disc-field',
       'data-disc-width',
+      'data-disc-background',
     ]);
     const ids = new Map();
     let count = 0;
@@ -424,6 +425,8 @@
             fontSize: px,
             align,
             baseline: node.getAttribute('dominant-baseline') || 'alphabetic',
+            backgroundRole:
+              node.getAttribute('data-disc-background') === 'paper' ? 'paper' : 'fixed',
             fill,
             colorRole: field.startsWith('artist')
               ? 'artistInk'
@@ -546,14 +549,28 @@
     }
     return backdrop;
   }
-  function metrics(e, card, fit) {
+  const isSong = (e) => e.field === 'a' || e.field === 'b';
+  function textFamily(e, card) {
     const artist = isArtist(e);
     const styleFont = (artist && card.artistFont) || card.font || 'DM Sans';
-    // Solo una elección explícita en Estilo del diseño sustituye la fuente de la capa.
     const override = artist
-      ? card.artistFontOverride
-      : card.fontOverride && (e.field === 'a' || e.field === 'b');
-    const family = (!override && e.font) || styleFont;
+      ? card.artistFontOverride || (card.fontOverride && !card.artistFont)
+      : card.fontOverride && isSong(e);
+    return (!override && e.font) || styleFont;
+  }
+  function styleFonts(card) {
+    const text = card.customDesign?.elements.filter(
+      (e) => e.type === 'text' && e.visible !== false,
+    );
+    const song = text?.find(isSong);
+    const artist = text?.find(isArtist);
+    const font = song ? textFamily(song, card) : card.font || 'Georgia';
+    const artistFont = artist ? textFamily(artist, card) : card.artistFont || font;
+    return { font, artistFont: card.artistFont || artistFont !== font ? artistFont : '' };
+  }
+  function metrics(e, card, fit) {
+    const artist = isArtist(e);
+    const family = textFamily(e, card);
     const scale = artist ? (card.artistPx ?? 19) / 19 : (card.titlePx ?? 20) / 20;
     const px =
       e.fontSize *
@@ -627,16 +644,21 @@
           escape(m.text) +
           '</text>';
         const background = roleColor(card, e.backgroundRole, e.background);
-        if (background !== 'transparent')
+        if (background !== 'transparent' && m.text) {
+          const width = Math.min(e.width, m.width + 8);
+          const offset = { left: 0, center: width / 2, right: width }[e.align];
           shape =
-            '<rect data-text-background="true" width="' +
-            e.width +
+            '<rect data-text-background="true" x="' +
+            (x - offset) +
+            '" width="' +
+            width +
             '" height="' +
             e.height +
             '" fill="' +
             background +
             '"/>' +
             shape;
+        }
       } else if (e.type === 'rect')
         shape =
           '<rect width="' +
@@ -771,6 +793,7 @@
     render,
     overflow,
     metrics,
+    styleFonts,
   };
 })();
 
@@ -896,6 +919,18 @@ globalThis.StudioComponents.TemplateDesigner = {
         return;
       }
       const { y, height } = text.getBBox();
+      const background = text.previousElementSibling;
+      if (background?.hasAttribute('data-text-background')) {
+        const box = background.getBBox();
+        this.textBounds = {
+          id: layer.id,
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+        };
+        return;
+      }
       const anchor = Number(text.getAttribute('x'));
       const width = text.getComputedTextLength() + 4;
       // Usa las dimensiones del texto dibujado y mantiene su anclaje al crecer.
