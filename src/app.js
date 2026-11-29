@@ -633,6 +633,7 @@ createApp({
       margin: 10,
       gap: 4,
       guides: true,
+      bleed: false,
       ...saved?.settings,
     });
     const compositions = ref(
@@ -2384,14 +2385,19 @@ createApp({
                   (settings.value.height + settings.value.gap),
             })),
     );
-    const printMarks = computed(() =>
-      settings.value.guides && validPrint.value
-        ? StudioPDF.marks(
-            settings.value,
-            dimensions.value,
-            previewItems.value.map((item) => ({ ...item, x: item.x + printOffset.value })),
-          )
+    const printHasGutters = computed(() => StudioPDF.hasGutters(settings.value));
+    const previewPageItems = computed(() =>
+      validPrint.value
+        ? previewItems.value.map((item) => ({ ...item, x: item.x + printOffset.value }))
         : [],
+    );
+    const printMarks = computed(() =>
+      settings.value.guides
+        ? StudioPDF.marks(settings.value, dimensions.value, previewPageItems.value)
+        : [],
+    );
+    const printBleeds = computed(() =>
+      StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
     );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
@@ -2606,6 +2612,8 @@ createApp({
       endPinch,
       printZoom,
       printMarks,
+      printBleeds,
+      printHasGutters,
       pinchEnabled,
       minZoom,
       maxZoom,
