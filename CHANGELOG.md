@@ -1,3 +1,9 @@
+# 7.30.0
+
+- Pellizco con dos dedos para ampliar o reducir las hojas en Composición e Impresión en móvil.
+- Ajuste del texto dentro de las tarjetas y del marco de selección en el editor de plantillas.
+- Versión actual e historial reciente en Ajustes del proyecto.
+
 # 7.29.0
 
 - Publicación de la corrección del selector de columnas de Discos en móvil.
