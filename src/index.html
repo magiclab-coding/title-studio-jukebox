@@ -1500,12 +1500,12 @@
                         <option v-for="c in compositions" :value="c.id">{{ c.name }}</option>
                       </select></label
                     ><label
-                      >Orientación<select v-model="settings.orientation">
+                      >Orientación<select v-model="settings.orientation" aria-label="Orientación">
                         <option value="portrait">Vertical</option>
                         <option value="landscape">Horizontal</option>
                       </select></label
                     ><label
-                      >Papel<select v-model="settings.paper">
+                      >Papel<select v-model="settings.paper" aria-label="Papel">
                         <option>A4</option>
                         <option>A3</option>
                         <option>Letter</option>
