@@ -1604,7 +1604,7 @@
                         <svg
                           v-if="printMarks.length"
                           class="print-marks"
-                          :viewBox="'0 0 ' + dimensions.join(' ')"
+                          v-bind="{ viewBox: '0 0 ' + dimensions.join(' ') }"
                           aria-hidden="true"
                           fill="none"
                           stroke="#404040"

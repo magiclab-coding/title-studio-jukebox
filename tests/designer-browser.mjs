@@ -161,7 +161,15 @@ try {
         const printViewport = page.locator('.print-sheet-viewport');
         const mark = printViewport.locator('.print-marks line').first();
         await mark.waitFor({ state: 'attached' });
-        assert.ok(await printViewport.locator('.print-marks').isVisible());
+        const overlay = printViewport.locator('.print-marks');
+        assert.ok(await overlay.isVisible());
+        assert.equal(await overlay.getAttribute('viewBox'), '0 0 210 297');
+        assert.ok(
+          await overlay.evaluate((svg) => {
+            const matrix = svg.getScreenCTM();
+            return Math.abs(svg.getBoundingClientRect().width / 210 - matrix.a) < 0.01;
+          }),
+        );
         const [pdfX1, pdfY1, pdfX2, pdfY2] = await mark.evaluate((el) =>
           ['x1', 'y1', 'x2', 'y2'].map((attr) => Number(el.getAttribute(attr))),
         );
