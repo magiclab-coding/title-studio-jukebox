@@ -19,6 +19,7 @@ jobs:
       - run: npm run format
       - name: Save formatted source
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git add src/app.js src/designer.js src/index.html tests/designer.mjs tests/designer-browser.mjs docs/EDITOR_DE_PLANTILLAS.md
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m '[ci][formato] Aplicar el formato de la revisión' -m 'Refs #203, #217'
