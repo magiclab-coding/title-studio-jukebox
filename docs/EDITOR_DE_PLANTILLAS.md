@@ -145,13 +145,17 @@ el artista, incluso si sus capas tienen una tipografía propia. El lápiz abre
 el editor de capas.
 
 El marco del texto seleccionado sigue las dimensiones del texto visible y
-crece desde el anclaje de su alineación. Los campos de ancho y alto siguen
-definiendo las dimensiones de la capa.
+crece desde el anclaje de su alineación. Cuando una capa tiene fondo, el marco
+sigue el rectángulo pintado. Vincular el fondo a **Papel** cubre los gráficos
+de las capas inferiores en esa zona. Los campos de ancho y alto delimitan
+el espacio de la capa.
 
-En pantallas táctiles, un pellizco con dos dedos cambia la escala de la hoja
-en Composición y en la vista previa de Impresión. El PDF conserva las
-medidas físicas configuradas. **Ajustes del proyecto → Cambios recientes** muestra
-la versión instalada y el historial incluido en esa compilación.
+El selector de escala y los botones − y + están disponibles en Composición.
+En móvil, el pellizco con dos dedos también cambia la escala en Composición e
+Impresión, hasta el 600 %. **Marcas de centrado y corte** añade referencias
+en los márgenes de la vista previa y del PDF. El PDF conserva las medidas
+físicas configuradas. **Ajustes del proyecto → Cambios recientes** muestra la
+versión instalada y el historial incluido en esa compilación.
 
 En **Color canciones**, **Color artista** y **Tinta** de una capa de texto,
 **Automático** conserva el tono complementario si alcanza un contraste de

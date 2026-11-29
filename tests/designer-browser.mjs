@@ -45,32 +45,75 @@ try {
     try {
       await page.goto('http://127.0.0.1:' + server.address().port);
       const rail = page.locator('.icon-rail');
+      const pinch = async (surface, distance) => {
+        await surface.evaluate((element, end) => {
+          const points = (span) =>
+            [0, span].map(
+              (offset, identifier) =>
+                new Touch({ identifier, target: element, clientX: 90 + offset, clientY: 350 }),
+            );
+          for (const [type, touches] of [
+            ['touchstart', points(50)],
+            ['touchmove', points(end)],
+            ['touchend', []],
+          ]) {
+            element.dispatchEvent(
+              new TouchEvent(type, { touches, bubbles: true, cancelable: true }),
+            );
+          }
+        }, distance);
+      };
+      if (width === 1280) {
+        const canvas = page.locator('.canvas');
+        const zoom = page.getByLabel('Zoom de composición');
+        await zoom.selectOption('0.65');
+        await pinch(canvas, 100);
+        assert.equal(await zoom.inputValue(), '0.65', 'El escritorio ignora el pellizco');
+        await page.getByRole('button', { name: 'Ampliar composición', exact: true }).click();
+        assert.equal(await zoom.inputValue(), '0.75');
+        await zoom.selectOption('0.65');
+        await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
+        await page.locator('.picker-list input:not(:disabled)').first().check();
+        await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
+        await page.getByRole('button', { name: /Añadir hoja/ }).click();
+        await page.getByRole('button', { name: /Añadir hoja/ }).click();
+        await page.getByRole('button', { name: 'Hoja anterior', exact: true }).click();
+        await page.getByRole('button', { name: 'Hoja anterior', exact: true }).click();
+        const card = canvas.locator('.positioned-label').first();
+        const secondSheet = canvas.locator('.composition-sheet[data-page="1"]');
+        const firstSheet = canvas.locator('.composition-sheet[data-page="0"]');
+        await card.scrollIntoViewIfNeeded();
+        const cardBounds = await card.boundingBox();
+        const firstBounds = await firstSheet.boundingBox();
+        const secondBounds = await secondSheet.boundingBox();
+        const y = cardBounds.y + cardBounds.height / 2;
+        await page.mouse.move(cardBounds.x + cardBounds.width / 2, y);
+        await page.mouse.down();
+        await page.mouse.move(secondBounds.x + secondBounds.width / 2, y, { steps: 6 });
+        assert.equal(await secondSheet.locator('.positioned-label').count(), 1);
+        assert.ok(await firstSheet.isVisible(), 'El arrastre mantiene estable el grupo visible');
+        await page.mouse.move(firstBounds.x + firstBounds.width / 2, y, { steps: 6 });
+        assert.equal(await firstSheet.locator('.positioned-label').count(), 1);
+        await page.mouse.up();
+        await zoom.selectOption('3');
+        await card.scrollIntoViewIfNeeded();
+        const enlarged = await card.boundingBox();
+        const surface = await canvas.boundingBox();
+        const dragY = enlarged.y + enlarged.height / 2;
+        await page.mouse.move(enlarged.x + enlarged.width / 2, dragY);
+        await page.mouse.down();
+        await page.mouse.move(Math.min(surface.x + surface.width, 1280) - 8, dragY);
+        await secondSheet.locator('.positioned-label').waitFor();
+        await page.mouse.up();
+      }
       if (width === 360) {
-        const pinch = async (surface, distance) => {
-          await surface.evaluate((element, end) => {
-            const points = (span) =>
-              [0, span].map(
-                (offset, identifier) =>
-                  new Touch({ identifier, target: element, clientX: 90 + offset, clientY: 350 }),
-              );
-            for (const [type, touches] of [
-              ['touchstart', points(50)],
-              ['touchmove', points(end)],
-              ['touchend', []],
-            ]) {
-              element.dispatchEvent(
-                new TouchEvent(type, { touches, bubbles: true, cancelable: true }),
-              );
-            }
-          }, distance);
-        };
         const canvas = page.locator('.canvas.pinch-surface');
         await canvas.waitFor();
         await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
         await page.locator('.picker-list input:not(:disabled)').first().check();
         await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
         await canvas.locator('.positioned-svg svg').first().waitFor();
-        assert.equal(await page.getByLabel('Zoom de composición').isVisible(), false);
+        assert.equal(await page.getByLabel('Zoom de composición').isVisible(), true);
         await pinch(canvas, 75);
         assert.equal(
           await canvas
@@ -78,13 +121,32 @@ try {
             .evaluate((element) => element.style.getPropertyValue('--zoom').trim()),
           '1.5',
         );
-        await pinch(canvas, 20);
+        await pinch(canvas, 300);
+        assert.equal(await page.getByLabel('Zoom de composición').inputValue(), '6');
+        await pinch(canvas, 3);
         assert.equal(
           await canvas
             .locator('.composition-pages')
             .evaluate((element) => element.style.getPropertyValue('--zoom').trim()),
           '0.65',
         );
+        const emptySlot = canvas.locator('.empty-slot').first();
+        assert.equal(await emptySlot.locator('text').textContent(), 'Nueva tarjeta');
+        assert.ok(
+          await emptySlot.evaluate((slot) => {
+            const border = slot.getBoundingClientRect();
+            const text = slot.querySelector('text').getBoundingClientRect();
+            return (
+              text.top >= border.top &&
+              text.bottom <= border.bottom &&
+              text.left >= border.left &&
+              text.right <= border.right
+            );
+          }),
+        );
+        await canvas.locator('.composition-pages').screenshot({
+          path: '.test-artifacts/huecos-movil.png',
+        });
         assert.equal(
           await canvas
             .locator('.positioned-svg svg')
@@ -97,6 +159,19 @@ try {
           .getByRole('button', { name: 'Impresión y salida', exact: true })
           .click();
         const printViewport = page.locator('.print-sheet-viewport');
+        const mark = printViewport.locator('.print-marks line').first();
+        await mark.waitFor({ state: 'attached' });
+        assert.ok(await printViewport.locator('.print-marks').isVisible());
+        const [pdfX1, pdfY1, pdfX2, pdfY2] = await mark.evaluate((el) =>
+          ['x1', 'y1', 'x2', 'y2'].map((attr) => Number(el.getAttribute(attr))),
+        );
+        const guideToggle = page.getByRole('checkbox', { name: 'Marcas de centrado y corte' });
+        await guideToggle.uncheck();
+        await mark.waitFor({ state: 'detached' });
+        await guideToggle.check();
+        await printViewport.locator('.paper-sheet').screenshot({
+          path: '.test-artifacts/marcas-corte-movil.png',
+        });
         await pinch(printViewport, 75);
         assert.equal(
           await printViewport
@@ -113,8 +188,11 @@ try {
         await pdf.click();
         const download = await downloadReady;
         assert.match(download.suggestedFilename(), /-1a1\.pdf$/);
+        const pdfBytes = await readFile(await download.path());
+        assert.ok(pdfBytes.subarray(0, 5).equals(Buffer.from('%PDF-')));
+        const pt = (n) => ((n * 72) / 25.4).toFixed(5);
         assert.ok(
-          (await readFile(await download.path())).subarray(0, 5).equals(Buffer.from('%PDF-')),
+          pdfBytes.includes(`${pt(pdfX1)} ${pt(297 - pdfY1)} m ${pt(pdfX2)} ${pt(297 - pdfY2)} l`),
         );
         await page
           .locator('.icon-rail')
@@ -234,6 +312,32 @@ try {
       await styleModal.getByRole('button', { name: 'Cerrar estilos' }).click();
       await styleModal.waitFor({ state: 'hidden' });
       if (width === 360) {
+        await page
+          .getByRole('button', { name: 'Editar plantilla Studio Lines', exact: true })
+          .click();
+        const linesEditor = page.locator('.template-designer:visible');
+        const drawing = page.locator('.designer-drawing:visible');
+        const artistLayer = drawing.locator('text').filter({ hasText: 'Artista A / Artista B' });
+        const background = drawing.locator('[data-text-background]');
+        await background.waitFor();
+        assert.equal(await background.getAttribute('fill'), '#fffdf4');
+        assert.ok(
+          await artistLayer.evaluate((text) => {
+            const background = text.previousElementSibling;
+            const box = background.getBBox();
+            const line = background.parentElement.parentElement.querySelector('image');
+            return (
+              Math.abs(box.x + box.width / 2 - Number(text.getAttribute('x'))) < 0.01 &&
+              box.width >= text.getComputedTextLength() &&
+              Boolean(line?.compareDocumentPosition(background) & Node.DOCUMENT_POSITION_FOLLOWING)
+            );
+          }),
+        );
+        await drawing.screenshot({ path: '.test-artifacts/fondo-artista-movil.png' });
+        await linesEditor
+          .getByRole('button', { name: 'Cerrar editor de plantilla', exact: true })
+          .click();
+        await drawing.waitFor({ state: 'detached' });
         const ribbon = page.getByRole('button', { name: 'Valores de plantilla Ribbon No. 45' });
         await ribbon.click();
         const chooseColor = async (label, choice) => {
@@ -996,6 +1100,14 @@ try {
       if (width === 360) {
         // La canción A tiene una fuente propia en su capa, asignada en el editor.
         assert.equal(await previewText.first().getAttribute('font-family'), 'Courier Prime');
+        assert.match(
+          await styleModal
+            .locator('.font-picker')
+            .filter({ hasText: 'Fuente canciones' })
+            .locator('summary')
+            .textContent(),
+          /Courier Prime/,
+        );
         await chooseStyleFont('Fuente canciones', /Monoespaciada/);
         assert.equal(await previewText.first().getAttribute('font-family'), 'monospace');
         await chooseStyleFont('Fuente artista', /Arial · Sans/);

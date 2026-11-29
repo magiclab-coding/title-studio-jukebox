@@ -1,6 +1,46 @@
 /* Self-contained PDF writer. Physical coordinates in points, no browser print layout.
    Labels are rasterized at 600 dpi; each canvas is released before the next label. */
 globalThis.StudioPDF = {
+  // Coordenadas en mm. Cada segmento termina antes de la zona de las tarjetas.
+  marks({ width, height }, [paperWidth, paperHeight], items) {
+    if (!items.length) return [];
+    const xEdges = [...new Set(items.flatMap(({ x }) => [x, x + width].map((v) => +v.toFixed(5))))];
+    const yEdges = [
+      ...new Set(items.flatMap(({ y }) => [y, y + height].map((v) => +v.toFixed(5)))),
+    ];
+    const sides = [
+      { depth: Math.min(...yEdges), extent: paperWidth, cuts: xEdges, point: (a, d) => [a, d] },
+      {
+        depth: paperHeight - Math.max(...yEdges),
+        extent: paperWidth,
+        cuts: xEdges,
+        point: (a, d) => [a, paperHeight - d],
+      },
+      { depth: Math.min(...xEdges), extent: paperHeight, cuts: yEdges, point: (a, d) => [d, a] },
+      {
+        depth: paperWidth - Math.max(...xEdges),
+        extent: paperHeight,
+        cuts: yEdges,
+        point: (a, d) => [paperWidth - d, a],
+      },
+    ];
+    const marks = [];
+    for (const { depth, extent, cuts, point } of sides) {
+      const end = Math.min(depth - 0.7, 10);
+      const start = Math.max(Math.min(3, end / 2), end - 5);
+      if (end - start < 0.6) continue;
+      for (const position of cuts) {
+        marks.push([...point(position, start), ...point(position, end)]);
+      }
+      const mid = extent / 2;
+      const middle = (start + end) / 2;
+      marks.push(
+        [...point(mid, start), ...point(mid, end)],
+        [...point(mid - 1.25, middle), ...point(mid + 1.25, middle)],
+      );
+    }
+    return marks;
+  },
   async create({ s, dims, pages }, makeSvg) {
     await document.fonts?.ready;
     // --- Objetos PDF y conversión de milímetros a puntos ---
@@ -66,14 +106,23 @@ globalThis.StudioPDF = {
           commands.push(
             `q ${pt(s.width)} 0 0 ${pt(s.height)} ${pt(item.x)} ${pt(dims[1] - item.y - s.height)} cm /L${index} Do Q`,
           );
-          if (s.guides)
-            commands.push(
-              `q 0.55 G 0.25 w [2 2] 0 d ${pt(item.x)} ${pt(dims[1] - item.y - s.height)} ${pt(s.width)} ${pt(s.height)} re S Q`,
-            );
         } finally {
           // Libera cada imagen antes de procesar la siguiente para limitar memoria en móvil.
           URL.revokeObjectURL(url);
           canvas.width = canvas.height = 0;
+        }
+      }
+      if (s.guides) {
+        const segments = StudioPDF.marks(s, dims, items);
+        if (segments.length) {
+          commands.push(
+            'q 0.25 G ' + pt(0.18) + ' w',
+            ...segments.map(
+              ([x1, y1, x2, y2]) =>
+                `${pt(x1)} ${pt(dims[1] - y1)} m ${pt(x2)} ${pt(dims[1] - y2)} l`,
+            ),
+            'S Q',
+          );
         }
       }
       const content = add(stream('', enc.encode(commands.join('\n'))));

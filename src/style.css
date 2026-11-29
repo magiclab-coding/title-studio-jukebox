@@ -886,10 +886,6 @@ h3 {
   height: 100%;
   display: block;
 }
-.cut {
-  outline: 1px dashed #bdc1b7;
-  outline-offset: 2px;
-}
 .transfer-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1497,13 +1493,13 @@ textarea {
   width: calc(100% * var(--preview-zoom, 1));
   max-width: calc(580px * var(--preview-zoom, 1));
 }
-@media (pointer: coarse) {
-  .composing .workspace-toolbar > .composition-zoom-controls {
-    display: none;
-  }
-  .pinch-surface {
-    touch-action: pan-x pan-y;
-  }
+.pinch-enabled {
+  touch-action: pan-x pan-y;
+}
+.print-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 .settings-release {
   margin-top: 24px;
@@ -1528,9 +1524,6 @@ textarea {
 }
 .page-controls button {
   padding: 8px;
-}
-.cut {
-  outline-offset: 0;
 }
 .table-scroll {
   max-height: min(65vh, 720px);
@@ -2236,19 +2229,15 @@ label select {
   background: #f5f8f6;
   border-radius: 3px;
   color: #84988a;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
+  padding: 0;
   cursor: pointer;
-  container-type: inline-size;
+  overflow: hidden;
 }
-.empty-slot span {
-  font: clamp(16px, 15cqw, 32px) Arial;
-}
-.empty-slot small {
-  font: clamp(8px, 6cqw, 12px) Arial;
+.empty-slot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 .empty-slot:hover,
 .empty-slot:focus-visible {

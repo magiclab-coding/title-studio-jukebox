@@ -318,7 +318,7 @@
                       <div class="composition-zoom-controls">
                         <button
                           class="text-btn"
-                          @click="zoom = Math.max(0.65, zoom - 0.1)"
+                          @click="zoom = Math.max(minZoom, zoom - 0.1)"
                           aria-label="Reducir composición"
                         >
                           −</button
@@ -327,22 +327,15 @@
                           v-model.number="zoom"
                           aria-label="Zoom de composición"
                         >
-                          <option v-for="z in [0.65, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]" :value="z">
+                          <option v-for="z in zoomOptions" :key="z" :value="z">
                             {{ Math.round(z * 100) }} %
                           </option>
-                          <option
-                            v-if="
-                              ![0.65, 0.75, 1, 1.25, 1.5, 2, 2.5, 3].some(
-                                (z) => Math.abs(z - zoom) < 0.001,
-                              )
-                            "
-                            :value="zoom"
-                          >
+                          <option v-if="!zoomOptions.includes(zoom)" :value="zoom">
                             {{ Math.round(zoom * 100) }} %
                           </option></select
                         ><button
                           class="text-btn"
-                          @click="zoom = Math.min(3, zoom + 0.1)"
+                          @click="zoom = Math.min(maxZoom, zoom + 0.1)"
                           aria-label="Ampliar composición"
                         >
                           ＋
@@ -351,11 +344,11 @@
                     </div>
                     <div
                       class="canvas pinch-surface"
-                      :class="{ 'drag-active': dragActive }"
-                      @touchstart.stop="startPinch($event, 'composition')"
+                      :class="{ 'drag-active': dragActive, 'pinch-enabled': pinchEnabled }"
+                      @touchstart="startPinch($event, 'composition')"
                       @touchmove="movePinch"
-                      @touchend.stop="endPinch"
-                      @touchcancel.stop="endPinch"
+                      @touchend="endPinch"
+                      @touchcancel="endPinch"
                     >
                       <div v-if="dragActive" class="drag-page-cues" aria-live="polite">
                         <span :class="{ ready: dragEdge === -1, unavailable: composePage === 0 }"
@@ -411,7 +404,24 @@
                                 ((slot.index % (printCols * printRows)) + 1)
                               "
                             >
-                              <span>＋</span><small>Nueva tarjeta</small>
+                              <svg viewBox="0 0 100 43" aria-hidden="true" focusable="false">
+                                <path
+                                  d="M44 13h12m-6-6v12"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  stroke-width="1.6"
+                                />
+                                <text
+                                  x="50"
+                                  y="34"
+                                  text-anchor="middle"
+                                  fill="currentColor"
+                                  font-size="13"
+                                  font-family="Arial, sans-serif"
+                                >
+                                  Nueva tarjeta
+                                </text>
+                              </svg>
                             </button>
                             <article
                               v-else
@@ -795,7 +805,7 @@
                       <div class="type-row">
                         <font-picker
                           label="Fuente canciones"
-                          :model-value="styleCard.font"
+                          :model-value="styleFonts.font"
                           @update:model-value="setStyleFont('font', $event)"
                           :options="fontOptions"
                           :sample="styleCard.a"
@@ -819,7 +829,7 @@
                       <div class="type-row">
                         <font-picker
                           label="Fuente artista"
-                          :model-value="styleCard.artistFont"
+                          :model-value="styleFonts.artistFont"
                           @update:model-value="setStyleFont('artistFont', $event)"
                           :options="fontOptions"
                           :sample="artistName(styleCard)"
@@ -1542,7 +1552,7 @@
                       /></label>
                     </div>
                     <label class="check"
-                      ><input type="checkbox" v-model="settings.guides" /> Mostrar líneas de
+                      ><input type="checkbox" v-model="settings.guides" /> Marcas de centrado y
                       corte</label
                     >
                     <div class="print-summary">
@@ -1574,10 +1584,11 @@
                     </div>
                     <div
                       class="print-sheet-viewport pinch-surface"
-                      @touchstart.stop="startPinch($event, 'print')"
+                      :class="{ 'pinch-enabled': pinchEnabled }"
+                      @touchstart="startPinch($event, 'print')"
                       @touchmove="movePinch"
-                      @touchend.stop="endPinch"
-                      @touchcancel.stop="endPinch"
+                      @touchend="endPinch"
+                      @touchcancel="endPinch"
                     >
                       <section
                         class="paper-sheet"
@@ -1587,10 +1598,27 @@
                           v-for="(item, i) in previewItems"
                           :key="i"
                           class="print-preview-card"
-                          :class="{ cut: settings.guides }"
                           v-html="svg(item.card)"
                           :style="itemStyle(item)"
                         ></div>
+                        <svg
+                          v-if="printMarks.length"
+                          class="print-marks"
+                          :viewBox="'0 0 ' + dimensions.join(' ')"
+                          aria-hidden="true"
+                          fill="none"
+                          stroke="#404040"
+                          stroke-width="0.18"
+                        >
+                          <line
+                            v-for="([x1, y1, x2, y2], index) in printMarks"
+                            :key="index"
+                            :x1="x1"
+                            :y1="y1"
+                            :x2="x2"
+                            :y2="y2"
+                          />
+                        </svg>
                       </section>
                     </div>
                     <div class="inline page-controls">
