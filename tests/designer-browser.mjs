@@ -345,7 +345,7 @@ try {
                 width: parseFloat(el.style.width),
               }));
             const sample = visual.getByLabel('Texto de prueba');
-            const alignment = visual.getByLabel('Alineación', { exact: true });
+            const alignment = visual.getByLabel('Alineación');
             for (const [name, factor] of [
               ['left', 0],
               ['center', 0.5],
