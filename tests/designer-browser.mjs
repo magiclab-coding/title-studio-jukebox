@@ -240,6 +240,37 @@ try {
           ),
         );
         assert.ok(pdfBytes.includes(`q ${pt(76)} 0 0 ${pt(38)}`));
+        const paper = page.getByLabel('Papel', { exact: true });
+        const orientation = page.getByLabel('Orientación', { exact: true });
+        await paper.selectOption('custom');
+        const paperWidth = page.getByLabel('Ancho del papel · mm', { exact: true });
+        const paperHeight = page.getByLabel('Alto del papel · mm', { exact: true });
+        await paperWidth.fill('180.5');
+        await paperWidth.blur();
+        await paperHeight.fill('240');
+        await paperHeight.blur();
+        await orientation.selectOption('landscape');
+        assert.equal(await overlay.getAttribute('viewBox'), '0 0 240 180.5');
+        await page
+          .locator('.print-controls')
+          .screenshot({ path: '.test-artifacts/papel-personalizado-movil.png' });
+        const customReady = page.waitForEvent('download');
+        await pdf.click();
+        const customPdf = await customReady;
+        const customBytes = await readFile(await customPdf.path());
+        assert.ok(customBytes.includes(`/MediaBox [0 0 ${pt(240)} ${pt(180.5)}]`));
+        assert.ok(customBytes.includes(`q ${pt(76)} 0 0 ${pt(38)}`));
+        await paperWidth.fill('');
+        await paperWidth.blur();
+        assert.ok(await pdf.isDisabled());
+        await paperWidth.fill('180.5');
+        await paperWidth.blur();
+        await paper.selectOption('A4');
+        await paper.selectOption('custom');
+        assert.equal(await paperWidth.inputValue(), '180.5');
+        assert.equal(await paperHeight.inputValue(), '240');
+        await paper.selectOption('A4');
+        await orientation.selectOption('portrait');
         await page
           .locator('.icon-rail')
           .getByRole('button', { name: 'Discos', exact: true })
@@ -379,6 +410,10 @@ try {
             );
           }),
         );
+        await linesEditor.getByRole('button', { name: 'Artista central', exact: true }).click();
+        await linesEditor.getByLabel('Alto', { exact: true }).fill('4');
+        assert.ok(Number(await background.getAttribute('y')) < 0);
+        assert.ok(Number(await background.getAttribute('height')) > 4);
         await drawing.screenshot({ path: '.test-artifacts/fondo-artista-movil.png' });
         await linesEditor
           .getByRole('button', { name: 'Cerrar editor de plantilla', exact: true })

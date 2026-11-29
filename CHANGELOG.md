@@ -1,3 +1,8 @@
+# 7.33.0
+
+- Impresión admite tamaños de papel personalizados en milímetros y conserva el tamaño real de las tarjetas.
+- El fondo de las capas de texto cubre también los glifos que sobresalen en vertical.
+
 # 7.32.0
 
 - El marco de selección se dibuja dentro de la tarjeta y los huecos de Composición muestran solo el signo +.

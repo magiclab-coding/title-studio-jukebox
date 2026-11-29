@@ -148,7 +148,8 @@ El marco del texto seleccionado sigue las dimensiones del texto visible y
 crece desde el anclaje de su alineación. Cuando una capa tiene fondo, el marco
 sigue el rectángulo pintado. Vincular el fondo a **Papel** cubre los gráficos
 de las capas inferiores en esa zona. Los campos de ancho y alto delimitan
-el espacio de la capa.
+el espacio de la capa. El fondo también cubre las partes visibles de los glifos que
+sobresalen en vertical, como los acentos y los descendentes.
 
 El selector de escala y los botones − y + están disponibles en Composición.
 En móvil, el pellizco con dos dedos también cambia la escala en Composición e
@@ -157,7 +158,10 @@ en los márgenes de la vista previa y del PDF. Con una separación de al menos
 4 mm, también aparecen marcas en los huecos entre tarjetas contiguas.
 La opción **Extender fondo 1 mm** añade sangrado del color de papel alrededor
 del corte con esa misma separación mínima. El PDF conserva las medidas
-físicas configuradas. **Ajustes del proyecto → Cambios recientes** muestra la
+físicas configuradas. En **Papel → Personalizado**, se pueden introducir medidas de
+hoja de 1 a 1200 mm. En horizontal, el lado mayor queda como ancho. Las medidas
+personalizadas se guardan al cambiar a otro formato.
+**Ajustes del proyecto → Cambios recientes** muestra la
 versión instalada y el historial incluido en esa compilación.
 
 En **Color canciones**, **Color artista** y **Tinta** de una capa de texto,
