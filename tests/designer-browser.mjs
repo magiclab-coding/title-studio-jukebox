@@ -66,6 +66,10 @@ try {
         };
         const canvas = page.locator('.canvas.pinch-surface');
         await canvas.waitFor();
+        await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
+        await page.locator('.picker-list input:not(:disabled)').first().check();
+        await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
+        await canvas.locator('.positioned-svg svg').first().waitFor();
         assert.equal(await page.getByLabel('Zoom de composición').isVisible(), false);
         await pinch(canvas, 75);
         assert.equal(
