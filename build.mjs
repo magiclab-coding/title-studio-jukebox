@@ -20,6 +20,25 @@ for (const file of ['favicon.png', 'favicon.ico']) await copyFile('src/' + file,
 
 await import('./scripts/build-fonts.mjs');
 
+// La información de Configuración se empaqueta con la misma revisión que la aplicación.
+const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+const changelog = await readFile('CHANGELOG.md', 'utf8');
+const recent = changelog
+  .split(/^# (?=\d)/m)
+  .filter((section) => /^\d/.test(section))
+  .slice(0, 4)
+  .map((section) => {
+    const [releaseVersion, ...lines] = section.trim().split('\n');
+    return {
+      version: releaseVersion,
+      changes: lines.filter((line) => line.startsWith('- ')).map((line) => line.slice(2)),
+    };
+  });
+await writeFile(
+  'dist/release-info.js',
+  'globalThis.StudioRelease=' + JSON.stringify({ version, recent }) + ';\n',
+);
+
 // No se renombran propiedades públicas utilizadas por las plantillas de Vue.
 for (const file of ['app.js', 'components.js', 'designer.js', 'pdf.js', 'style.css']) {
   let source = await readFile('src/' + file, 'utf8');

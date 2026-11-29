@@ -583,7 +583,7 @@ app.dragStart(
   },
   dragItem,
 );
-listeners.get('pointermove')({ clientX: 495, clientY: 190, preventDefault() {} });
+listeners.get('pointermove')({ pointerId: 1, clientX: 495, clientY: 190, preventDefault() {} });
 assert.equal(captured, true);
 assert.equal(app.dragEdge.value, 1);
 const pageTimer = [...timers.values()].find((timer) => timer.delay === 650);
@@ -592,7 +592,7 @@ pageTimer.fn();
 await nextTick();
 assert.equal(app.composePage.value, 1);
 assert.equal(dragItem.page, 1);
-listeners.get('pointercancel')({ type: 'pointercancel' });
+listeners.get('pointercancel')({ pointerId: 1, type: 'pointercancel' });
 await nextTick();
 assert.equal(released, true);
 assert.equal(app.dragActive.value, false);
@@ -682,11 +682,11 @@ app.dragStart(
   },
   crossItem,
 );
-listeners.get('pointermove')({ clientX: 650, clientY: 190, preventDefault() {} });
+listeners.get('pointermove')({ pointerId: 2, clientX: 650, clientY: 190, preventDefault() {} });
 assert.equal(crossItem.page, 1, 'Arrastrar a la derecha debe entrar en la segunda hoja visible');
-listeners.get('pointermove')({ clientX: 220, clientY: 190, preventDefault() {} });
+listeners.get('pointermove')({ pointerId: 2, clientX: 220, clientY: 190, preventDefault() {} });
 assert.equal(crossItem.page, 0, 'Arrastrar a la izquierda debe volver a la primera hoja');
-listeners.get('pointerup')({ type: 'pointerup' });
+listeners.get('pointerup')({ pointerId: 2, type: 'pointerup' });
 assert.equal(listeners.size, 0);
 console.log('PASS: horizontal drag between adjacent sheets in both directions');
 
@@ -715,14 +715,14 @@ app.dragStart(
   },
   crossItem,
 );
-listeners.get('pointermove')({ clientX: 915, clientY: 190, preventDefault() {} });
+listeners.get('pointermove')({ pointerId: 3, clientX: 915, clientY: 190, preventDefault() {} });
 assert.equal(app.dragEdge.value, 1);
 [...timers.values()]
   .filter((t) => t.delay === 650)
   .at(-1)
   .fn();
 assert.equal(crossItem.page, 2);
-listeners.get('pointercancel')({ type: 'pointercancel' });
+listeners.get('pointercancel')({ pointerId: 3, type: 'pointercancel' });
 const beforeBulk = app.cards.value.length;
 const bulkId = app.cards.value[0].id;
 app.checkedDiscs.value = [bulkId];

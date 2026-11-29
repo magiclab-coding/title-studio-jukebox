@@ -607,7 +607,9 @@
         const anchor = { left: 'start', center: 'middle', right: 'end' }[e.align];
         const x = e.align === 'left' ? 0 : e.align === 'right' ? e.width : e.width / 2;
         shape =
-          '<text x="' +
+          '<text data-text-layer="' +
+          escape(e.id) +
+          '" x="' +
           x +
           '" y="' +
           e.height / 2 +
@@ -739,7 +741,7 @@
       settings.height +
       'mm" viewBox="0 0 300 ' +
       H +
-      '" role="img" aria-label="' +
+      '" overflow="hidden" role="img" aria-label="' +
       escape(card.artist + ' ' + card.a) +
       '"><style>' +
       css +
@@ -793,6 +795,7 @@ globalThis.StudioComponents.TemplateDesigner = {
       fieldToAdd: 'a',
       sampleMode: 'sample',
       stopDrag: null,
+      textBounds: null,
     };
   },
   computed: {
@@ -846,12 +849,16 @@ globalThis.StudioComponents.TemplateDesigner = {
     selectionStyle() {
       const e = this.selectedLayer;
       if (!e || !e.visible) return {};
+      const bounds = this.textBounds?.id === e.id ? this.textBounds : null;
+      const { x, y, width, height } = bounds || { x: 0, y: 0, width: e.width, height: e.height };
       return {
-        left: e.x / 3 + '%',
-        top: e.y / 1.5 + '%',
-        width: e.width / 3 + '%',
-        height: e.height / 1.5 + '%',
+        left: (e.x + x) / 3 + '%',
+        top: (e.y + y) / 1.5 + '%',
+        width: width / 3 + '%',
+        height: height / 1.5 + '%',
         transform: 'rotate(' + e.rotation + 'deg)',
+        transformOrigin:
+          ((e.width / 2 - x) / width) * 100 + '% ' + ((e.height / 2 - y) / height) * 100 + '%',
       };
     },
     dirty() {
@@ -859,6 +866,8 @@ globalThis.StudioComponents.TemplateDesigner = {
     },
   },
   watch: {
+    preview: { handler: 'updateTextBounds', flush: 'post' },
+    selectedId: { handler: 'updateTextBounds', flush: 'post' },
     model: {
       deep: true,
       handler() {
@@ -870,11 +879,29 @@ globalThis.StudioComponents.TemplateDesigner = {
     this.lastState = JSON.stringify(this.model);
     this.cleanState = this.lastState;
     this.selectedId = this.layers.find((e) => e.type === 'text')?.id || '';
+    globalThis.document?.fonts?.addEventListener('loadingdone', this.updateTextBounds);
   },
   beforeUnmount() {
     this.stopDrag?.();
+    globalThis.document?.fonts?.removeEventListener('loadingdone', this.updateTextBounds);
   },
   methods: {
+    updateTextBounds() {
+      const layer = this.selectedLayer;
+      const text =
+        layer?.type === 'text' &&
+        this.$refs.stage?.querySelector('[data-text-layer="' + CSS.escape(layer.id) + '"]');
+      if (!text?.getBBox || !text.textContent) {
+        this.textBounds = null;
+        return;
+      }
+      const { y, height } = text.getBBox();
+      const anchor = Number(text.getAttribute('x'));
+      const width = text.getComputedTextLength() + 4;
+      // Usa las dimensiones del texto dibujado y mantiene su anclaje al crecer.
+      const offset = { left: 0, center: width / 2, right: width }[layer.align];
+      this.textBounds = { id: layer.id, x: anchor - offset, y: y - 2, width, height: height + 4 };
+    },
     remember() {
       const next = JSON.stringify(this.model);
       if (next === this.lastState) return;

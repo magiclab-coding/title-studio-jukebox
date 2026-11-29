@@ -315,7 +315,7 @@
                           >{{ settings.width }} × {{ settings.height }} mm</span
                         >
                       </div>
-                      <div>
+                      <div class="composition-zoom-controls">
                         <button
                           class="text-btn"
                           @click="zoom = Math.max(0.65, zoom - 0.1)"
@@ -349,7 +349,14 @@
                         </button>
                       </div>
                     </div>
-                    <div class="canvas" :class="{ 'drag-active': dragActive }">
+                    <div
+                      class="canvas pinch-surface"
+                      :class="{ 'drag-active': dragActive }"
+                      @touchstart.stop="startPinch($event, 'composition')"
+                      @touchmove="movePinch"
+                      @touchend.stop="endPinch"
+                      @touchcancel.stop="endPinch"
+                    >
                       <div v-if="dragActive" class="drag-page-cues" aria-live="polite">
                         <span :class="{ ready: dragEdge === -1, unavailable: composePage === 0 }"
                           >‹ {{ composePage ? 'Hoja anterior' : 'Primera hoja' }}</span
@@ -1565,16 +1572,27 @@
                       {{ settings.paper }} · VISTA A ESCALA REDUCIDA · {{ settings.width }} ×
                       {{ settings.height }} mm
                     </div>
-                    <section class="paper-sheet" :style="sheetStyle">
-                      <div
-                        v-for="(item, i) in previewItems"
-                        :key="i"
-                        class="print-preview-card"
-                        :class="{ cut: settings.guides }"
-                        v-html="svg(item.card)"
-                        :style="itemStyle(item)"
-                      ></div>
-                    </section>
+                    <div
+                      class="print-sheet-viewport pinch-surface"
+                      @touchstart.stop="startPinch($event, 'print')"
+                      @touchmove="movePinch"
+                      @touchend.stop="endPinch"
+                      @touchcancel.stop="endPinch"
+                    >
+                      <section
+                        class="paper-sheet"
+                        :style="{ ...sheetStyle, '--preview-zoom': printZoom }"
+                      >
+                        <div
+                          v-for="(item, i) in previewItems"
+                          :key="i"
+                          class="print-preview-card"
+                          :class="{ cut: settings.guides }"
+                          v-html="svg(item.card)"
+                          :style="itemStyle(item)"
+                        ></div>
+                      </section>
+                    </div>
                     <div class="inline page-controls">
                       <button @click="printPage--" :disabled="printPage <= 1">‹ Anterior</button
                       ><span>Hoja {{ printPage }} / {{ Math.max(1, pageCount) }}</span
@@ -1733,6 +1751,18 @@
                     medidas de tu soporte.
                   </p>
                   <v-btn variant="outlined" @click="renumber">Renumerar A1, A2…</v-btn>
+                  <section v-if="releaseInfo.version" class="settings-release">
+                    <h3>Versión {{ releaseInfo.version }}</h3>
+                    <details>
+                      <summary>Cambios recientes</summary>
+                      <div v-for="release in releaseInfo.recent" :key="release.version">
+                        <h4>{{ release.version }}</h4>
+                        <ul>
+                          <li v-for="change in release.changes" :key="change">{{ change }}</li>
+                        </ul>
+                      </div>
+                    </details>
+                  </section>
                 </section></template
               >
             </main>
@@ -1753,6 +1783,7 @@
     <script src="pdf.js"></script>
     <script src="components.js"></script>
     <script src="designer.js"></script>
+    <script src="release-info.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -36,6 +36,7 @@ try {
     const context = await browser.newContext({
       viewport: { width, height: 900 },
       acceptDownloads: true,
+      hasTouch: width === 360,
     });
     const page = await context.newPage();
     const errors = [];
@@ -43,11 +44,66 @@ try {
     page.on('dialog', (dialog) => dialog.accept());
     try {
       await page.goto('http://127.0.0.1:' + server.address().port);
+      const rail = page.locator('.icon-rail');
       if (width === 360) {
+        const pinch = async (surface, distance) => {
+          await surface.evaluate((element, end) => {
+            const points = (span) =>
+              [0, span].map(
+                (offset, identifier) =>
+                  new Touch({ identifier, target: element, clientX: 90 + offset, clientY: 350 }),
+              );
+            for (const [type, touches] of [
+              ['touchstart', points(50)],
+              ['touchmove', points(end)],
+              ['touchend', []],
+            ]) {
+              element.dispatchEvent(
+                new TouchEvent(type, { touches, bubbles: true, cancelable: true }),
+              );
+            }
+          }, distance);
+        };
+        const canvas = page.locator('.canvas.pinch-surface');
+        await canvas.waitFor();
+        await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
+        await page.locator('.picker-list input:not(:disabled)').first().check();
+        await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
+        await canvas.locator('.positioned-svg svg').first().waitFor();
+        assert.equal(await page.getByLabel('Zoom de composición').isVisible(), false);
+        await pinch(canvas, 75);
+        assert.equal(
+          await canvas
+            .locator('.composition-pages')
+            .evaluate((element) => element.style.getPropertyValue('--zoom').trim()),
+          '1.5',
+        );
+        await pinch(canvas, 20);
+        assert.equal(
+          await canvas
+            .locator('.composition-pages')
+            .evaluate((element) => element.style.getPropertyValue('--zoom').trim()),
+          '0.65',
+        );
+        assert.equal(
+          await canvas
+            .locator('.positioned-svg svg')
+            .first()
+            .evaluate((svg) => getComputedStyle(svg).overflow),
+          'hidden',
+        );
         await page
           .locator('.icon-rail')
           .getByRole('button', { name: 'Impresión y salida', exact: true })
           .click();
+        const printViewport = page.locator('.print-sheet-viewport');
+        await pinch(printViewport, 75);
+        assert.equal(
+          await printViewport
+            .locator('.paper-sheet')
+            .evaluate((element) => element.style.getPropertyValue('--preview-zoom').trim()),
+          '1.5',
+        );
         assert.equal(
           await page.getByRole('button', { name: /Imprimir con el navegador/ }).count(),
           0,
@@ -94,6 +150,20 @@ try {
         await chooser.getByLabel('Elegir columnas').click();
         assert.equal(await menu.isVisible(), false);
       }
+      await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
+      const release = page.locator('.settings-release');
+      const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+      assert.equal(
+        await release.getByRole('heading', { name: 'Versión ' + version, exact: true }).count(),
+        1,
+      );
+      await release.getByText('Cambios recientes', { exact: true }).click();
+      assert.ok(await release.locator('li').first().isVisible());
+      if (width === 360)
+        await release.screenshot({
+          path: '.test-artifacts/version-movil.png',
+          animations: 'disabled',
+        });
       await page
         .locator('.icon-rail')
         .getByRole('button', { name: 'Diseños y plantillas', exact: true })
@@ -267,6 +337,37 @@ try {
             .count()) > 0,
         );
         if (name === 'Ribbon No. 45') {
+          if (width === 360) {
+            const frame = visual.locator('.designer-selection');
+            const box = () =>
+              frame.evaluate((el) => ({
+                left: parseFloat(el.style.left),
+                width: parseFloat(el.style.width),
+              }));
+            const sample = visual.getByLabel('Texto de prueba');
+            const alignment = visual.getByLabel('Alineación');
+            for (const [name, factor] of [
+              ['left', 0],
+              ['center', 0.5],
+              ['right', 1],
+            ]) {
+              await alignment.selectOption(name);
+              const short = await box();
+              await sample.selectOption('long');
+              const long = await box();
+              assert.ok(long.width > short.width);
+              assert.ok(
+                Math.abs(short.left + short.width * factor - long.left - long.width * factor) <
+                  0.01,
+              );
+              await sample.selectOption('sample');
+            }
+            await alignment.selectOption('center');
+            await visual.locator('.designer-stage-shell').screenshot({
+              path: '.test-artifacts/marco-texto-movil.png',
+              animations: 'disabled',
+            });
+          }
           const background = await visual
             .locator('.designer-drawing > svg > rect')
             .getAttribute('fill');
