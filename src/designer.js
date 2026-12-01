@@ -558,23 +558,26 @@
       : card.fontOverride && isSong(e);
     return (!override && e.font) || styleFont;
   }
-  function styleFonts(card) {
+  function styleTextLayers(card) {
     const text = card.customDesign?.elements.filter(
       (e) => e.type === 'text' && e.visible !== false,
     );
-    const song = text?.find(isSong);
-    const artist = text?.find(isArtist);
+    return { song: text?.find(isSong), artist: text?.find(isArtist) };
+  }
+  function styleFonts(card) {
+    const { song, artist } = styleTextLayers(card);
     const font = song ? textFamily(song, card) : card.font || 'Georgia';
     const artistFont = artist ? textFamily(artist, card) : card.artistFont || font;
     return { font, artistFont: card.artistFont || artistFont !== font ? artistFont : '' };
   }
+  function textScale(e, card) {
+    if (isArtist(e)) return (card.artistPx ?? 19) / 19;
+    if (isSong(e)) return (card.titlePx ?? 20) / 20;
+    return 1;
+  }
   function metrics(e, card, fit) {
-    const artist = isArtist(e);
     const family = textFamily(e, card);
-    const scale = artist ? (card.artistPx ?? 19) / 19 : (card.titlePx ?? 20) / 20;
-    const px =
-      e.fontSize *
-      (e.field && ['artist', 'artistA', 'artistB', 'a', 'b'].includes(e.field) ? scale : 1);
+    const px = e.fontSize * textScale(e, card);
     return { ...fit(content(e, card), family, px, e.width), family, px };
   }
   function overflow(card, key, fit) {
@@ -626,6 +629,9 @@
         shape =
           '<text data-text-layer="' +
           escape(e.id) +
+          (m.text && textFill !== 'transparent' && (isSong(e) || isArtist(e))
+            ? '" data-holder-text="true'
+            : '') +
           '" x="' +
           x +
           '" y="' +
@@ -800,6 +806,8 @@
     overflow,
     metrics,
     styleFonts,
+    styleTextLayers,
+    textScale,
   };
 })();
 
@@ -875,6 +883,13 @@ globalThis.StudioComponents.TemplateDesigner = {
     preview() {
       return this.renderCard(this.previewCard);
     },
+    layerTextSize() {
+      const layer = this.selectedLayer;
+      if (!layer) return null;
+      return +(
+        layer.fontSize * globalThis.StudioTemplateTools.textScale(layer, this.model)
+      ).toFixed(2);
+    },
     selectionStyle() {
       const e = this.selectedLayer;
       if (!e || !e.visible) return {};
@@ -915,6 +930,13 @@ globalThis.StudioComponents.TemplateDesigner = {
     globalThis.document?.fonts?.removeEventListener('loadingdone', this.updateTextBounds);
   },
   methods: {
+    setLayerTextSize(value) {
+      const size = Number(value);
+      if (!Number.isFinite(size) || size <= 0) return;
+      const layer = this.selectedLayer;
+      const base = size / globalThis.StudioTemplateTools.textScale(layer, this.model);
+      layer.fontSize = Math.min(100, Math.max(4, base));
+    },
     updateTextBounds() {
       const layer = this.selectedLayer;
       const text =
@@ -1358,7 +1380,7 @@ globalThis.StudioComponents.TemplateDesigner = {
                     <font-picker v-if="!selectedLayer.locked" v-model="selectedLayer.font" :options="fonts" label="Fuente de la capa" sample="Título de la cara A" inherit></font-picker>
                     <p v-else class="small-muted">Fuente de la capa: {{ selectedLayer.font || 'Heredar' }}</p>
                     <div class="designer-measures">
-                      <label>Tamaño · px<input type="number" min="4" max="100" v-model.number="selectedLayer.fontSize" /></label>
+                      <label>Tamaño · px<input type="number" min="1" step="any" :value="layerTextSize" @change="setLayerTextSize($event.target.value)" /></label>
                       <label>Alineación<select v-model="selectedLayer.align"><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option></select></label>
                     </div>
                   </template>

@@ -376,6 +376,9 @@
                             ? 'Toca un hueco o una tarjeta de destino'
                             : 'Toca un hueco para insertar · Toca una tarjeta para ver sus acciones'
                         }}
+                        <span v-if="usesHolderMask" class="holder-warning-note">
+                          · En rojo, el texto que tapará el portatarjetas
+                        </span>
                       </div>
                       <div
                         class="composition-pages"
@@ -429,7 +432,10 @@
                               :aria-label="'Tarjeta ' + slot.item.card.number"
                               @keydown="cardKey($event, slot.item)"
                             >
-                              <div class="positioned-svg" v-html="svg(slot.item.card)"></div>
+                              <div
+                                class="positioned-svg"
+                                v-html="svg(slot.item.card, 'composition')"
+                              ></div>
                               <div
                                 v-if="actionCardId === slot.item.id"
                                 class="card-icon-actions"
@@ -801,11 +807,12 @@
                           :sample="styleCard.a"
                         ></font-picker
                         ><label
-                          >Tamaño<input
+                          >Tamaño · px<input
                             type="number"
-                            min="6"
-                            max="48"
-                            v-model.number="styleCard.titlePx"
+                            min="1"
+                            step="any"
+                            :value="styleTextSizes.titlePx"
+                            @change="setStyleTextSize('titlePx', $event.target.value)"
                             aria-label="Tamaño canciones" /></label
                         ><color-picker
                           :paper="styleCard.paper"
@@ -826,11 +833,12 @@
                           inherit
                         ></font-picker
                         ><label
-                          >Tamaño<input
+                          >Tamaño · px<input
                             type="number"
-                            min="6"
-                            max="48"
-                            v-model.number="styleCard.artistPx"
+                            min="1"
+                            step="any"
+                            :value="styleTextSizes.artistPx"
+                            @change="setStyleTextSize('artistPx', $event.target.value)"
                             aria-label="Tamaño artista" /></label
                         ><color-picker
                           :paper="styleCard.paper"
@@ -1532,21 +1540,6 @@
                     </div>
                     <div class="form-row">
                       <label
-                        >Ancho · mm<input
-                          type="number"
-                          min="25"
-                          max="190"
-                          v-model.number="settings.width" /></label
-                      ><label
-                        >Alto · mm<input
-                          type="number"
-                          min="12"
-                          max="150"
-                          v-model.number="settings.height"
-                      /></label>
-                    </div>
-                    <div class="form-row">
-                      <label
                         >Margen · mm<input
                           type="number"
                           min="0"
@@ -1568,9 +1561,10 @@
                       <input
                         type="checkbox"
                         v-model="settings.bleed"
-                        :disabled="!printHasGutters"
+                        :disabled="usesHolderMask || !printHasGutters"
                       />
-                      Extender fondo 1 mm<span v-if="!printHasGutters"> (requiere 4 mm)</span>
+                      Extender fondo 1 mm<span v-if="usesHolderMask"> (máscara activa)</span
+                      ><span v-else-if="!printHasGutters"> (requiere 4 mm)</span>
                     </label>
                     <div class="print-summary">
                       <b>{{ printCards.length }} etiquetas · {{ pageCount }} hoja(s)</b
@@ -1635,7 +1629,7 @@
                           v-for="(item, i) in previewItems"
                           :key="i"
                           class="print-preview-card"
-                          v-html="svg(item.card)"
+                          v-html="svg(item.card, 'print')"
                           :style="itemStyle(item)"
                         ></div>
                         <svg
@@ -1795,25 +1789,47 @@
                       <option>CD</option>
                     </select></label
                   >
+                  <label>
+                    Modelo de jukebox
+                    <select
+                      aria-label="Modelo de jukebox"
+                      :value="settings.jukeboxModel"
+                      @change="setJukeboxModel($event.target.value)"
+                    >
+                      <option value="">Medidas personalizadas</option>
+                      <option v-for="model in rockOlaModels" :key="model" :value="model">
+                        Rock-Ola {{ model }}
+                      </option>
+                    </select>
+                  </label>
                   <div class="form-row">
                     <label
                       >Ancho de la etiqueta · mm<input
                         type="number"
                         min="25"
                         max="190"
+                        step="0.1"
+                        :readonly="rockOlaModels.includes(settings.jukeboxModel)"
                         v-model.number="settings.width" /></label
                     ><label
-                      >Alto · mm<input
+                      >Alto de la etiqueta · mm<input
                         type="number"
                         min="12"
                         max="150"
+                        step="0.1"
+                        :readonly="rockOlaModels.includes(settings.jukeboxModel)"
                         v-model.number="settings.height"
                     /></label>
                   </div>
-                  <p class="small-muted">
-                    El formato es personalizable. Las medidas iniciales de 76 × 38 mm son
-                    orientativas; comprueba las de tu máquina. Para tarjetas CD, introduce las
-                    medidas de tu soporte.
+                  <label v-if="rockOlaModels.includes(settings.jukeboxModel)" class="check">
+                    <input type="checkbox" v-model="settings.holderMask" />
+                    Máscara del portatarjetas
+                  </label>
+                  <p
+                    v-if="settings.jukeboxModel && settings.jukeboxModel !== '1455-D'"
+                    class="small-muted"
+                  >
+                    Medidas y máscara de la 1455-D. Encaje en este modelo pendiente de verificar.
                   </p>
                   <v-btn variant="outlined" @click="renumber">Renumerar A1, A2…</v-btn>
                   <section v-if="releaseInfo.version" class="settings-release">

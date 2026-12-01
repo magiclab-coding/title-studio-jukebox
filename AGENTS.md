@@ -3,7 +3,7 @@
 These rules apply to every future interaction that changes this project.
 
 1. Treat this GitHub repository as the source of truth. Read its current develop branch and this file before editing.
-2. Start a unique `feature/YYYYMMDD-HHMMSS-description` branch from the latest `origin/develop`. Use `bash scripts/new-interaction.sh description` in a clean checkout, or the equivalent GitHub connector operations.
+2. Start a unique `feature/description` branch from the latest `origin/develop`. Use `bash scripts/new-interaction.sh description` in a clean checkout, or the equivalent GitHub connector operations.
 3. Never reuse the previous interaction branch or commit work directly to develop/main.
 4. Update documentation and tests appropriate to the change. Run `npm ci`, `npm test`, `node --test tests/release-version.mjs`, and `npm run build`.
 5. Open and merge a feature -> develop pull request after checks pass. Stop after integrating into develop. Do not merge to main or publish unless the user explicitly requests publication.
