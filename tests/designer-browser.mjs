@@ -307,6 +307,73 @@ try {
       }
       await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
       const release = page.locator('.settings-release');
+      if (width === 360 || width === 1280) {
+        const model = page.getByLabel('Modelo de jukebox', { exact: true });
+        const cardWidth = page.getByLabel('Ancho de la etiqueta · mm', { exact: true });
+        const cardHeight = page.getByLabel('Alto de la etiqueta · mm', { exact: true });
+        const manualSize = [await cardWidth.inputValue(), await cardHeight.inputValue()];
+        await model.selectOption('1448');
+        assert.ok(
+          await page
+            .getByText('Encaje en este modelo pendiente de verificar.', { exact: false })
+            .isVisible(),
+        );
+        await model.selectOption('1455-D');
+        assert.equal(await cardWidth.inputValue(), '80.2');
+        assert.equal(await cardHeight.inputValue(), '25.2');
+        const mask = page.getByRole('checkbox', { name: 'Máscara del portatarjetas' });
+        await mask.check();
+        await page
+          .locator('.panel.settings')
+          .screenshot({ path: `.test-artifacts/rockola-ajustes-${width}.png` });
+        await rail.getByRole('button', { name: /Composici[oó]n/ }).click();
+        const previousSheet = page.getByRole('button', { name: 'Hoja anterior', exact: true });
+        while (await previousSheet.isEnabled()) await previousSheet.click();
+        await page.getByLabel('Zoom de composición').selectOption('1.5');
+        const shaded = page.locator('.positioned-svg:has([data-holder-shade])').first();
+        await shaded.screenshot({ path: `.test-artifacts/rockola-composicion-${width}.png` });
+        await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
+        assert.equal(await page.getByLabel('Ancho · mm', { exact: true }).count(), 0);
+        assert.equal(await page.getByLabel('Alto · mm', { exact: true }).count(), 0);
+        const clipped = page.locator('.print-preview-card:has([data-holder-print])').first();
+        await clipped.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
+        assert.deepEqual(
+          await clipped.evaluate(async (card) => {
+            const svg = card.querySelector('svg');
+            const url = URL.createObjectURL(new Blob([svg.outerHTML], { type: 'image/svg+xml' }));
+            try {
+              const image = new Image();
+              image.src = url;
+              await image.decode();
+              const canvas = document.createElement('canvas');
+              canvas.width = 300;
+              canvas.height = 94;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(image, 0, 0, 300, 94);
+              return [
+                ctx.getImageData(2, 2, 1, 1).data[3],
+                ctx.getImageData(150, 47, 1, 1).data[3],
+              ];
+            } finally {
+              URL.revokeObjectURL(url);
+            }
+          }),
+          [0, 255],
+        );
+        if (width === 360) {
+          const downloaded = page.waitForEvent('download');
+          await page.getByRole('button', { name: /Descargar PDF · 1:1/ }).click();
+          const pdf = await downloaded;
+          const bytes = await readFile(await pdf.path());
+          const pt = (mm) => ((mm * 72) / 25.4).toFixed(5);
+          assert.ok(bytes.includes(`q ${pt(80.2)} 0 0 ${pt(25.2)}`));
+        }
+        await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
+        await mask.uncheck();
+        await model.selectOption('');
+        await cardWidth.fill(manualSize[0]);
+        await cardHeight.fill(manualSize[1]);
+      }
       const { version } = JSON.parse(await readFile('package.json', 'utf8'));
       assert.equal(
         await release.getByRole('heading', { name: 'Versión ' + version, exact: true }).count(),

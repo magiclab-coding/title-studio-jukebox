@@ -426,7 +426,48 @@ function inkBackdrop(card, key) {
   }
   return paper;
 }
-function makeSvg(c, settings) {
+const rockOlaModels = [
+  '1455-D',
+  '1455-S',
+  '1436',
+  '1438',
+  '1446',
+  '1448',
+  '1454',
+  '1458',
+  '1465',
+  '1468 (Tempo I)',
+  '1468ST (Tempo I)',
+  '1475 (Tempo I)',
+  '1475ST (Tempo I)',
+];
+const rockOlaSize = { width: 80.2, height: 25.2 };
+// Contorno amarillo del SVG de referencia, en su viewBox original.
+const rockOlaOpening =
+  'M483.21 30.69c-3.5,-5.99 -9.16,-9.67 -16.23,-9.67l-404.93 0c-10.18,0 -18.44,8.26 -18.44,18.44 0,4.19 1.11,6.83 3.14,10.29l60.37 103.35c4.1,7.02 8,11.75 17.19,11.75l405.3 0c10.18,0 18.44,-8.26 18.44,-18.44 0,-4.06 -1.32,-7.96 -3.77,-11.18l-61.06 -104.54z';
+function holderMaskActive(settings) {
+  return settings.holderMask === true && rockOlaModels.includes(settings.jukeboxModel);
+}
+let holderClipId = 0;
+function makeSvg(card, settings, holderView) {
+  const svg = makeCardArtwork(card, settings);
+  if (!holderView || !holderMaskActive(settings)) return svg;
+  const transform = `scale(${300 / 591.54} ${(300 * settings.height) / settings.width / 185.87})`;
+  if (holderView === 'composition') {
+    const outside = `<path data-holder-shade="" d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}" fill="white" fill-opacity="0.84" fill-rule="evenodd"/>`;
+    return svg.slice(0, -6) + outside + '</svg>';
+  }
+  const id = 'holder-window-' + ++holderClipId;
+  const start = svg.indexOf('>') + 1;
+  return (
+    svg.slice(0, start) +
+    `<defs><clipPath id="${id}"><path d="${rockOlaOpening}" transform="${transform}"/></clipPath></defs>` +
+    `<g data-holder-print="" clip-path="url(#${id})">` +
+    svg.slice(start, -6) +
+    '</g></svg>'
+  );
+}
+function makeCardArtwork(c, settings) {
   if (c.customDesign) return StudioTemplateTools.render(c, settings, { fit: fitLabelText });
   const paper = cardPaint(c.paper, '#ffffff');
   const ink = c.ink === 'auto' ? StudioColorTools.automaticInk(paper) : cardPaint(c.ink, '#005bbb');
@@ -641,6 +682,8 @@ createApp({
       name: 'The Jukebox Edition',
       width: saved?.width || 76,
       height: saved?.height || 38,
+      jukeboxModel: '',
+      holderMask: false,
       rpm: '45 RPM',
       paper: 'A4',
       paperWidth: 210,
@@ -652,6 +695,11 @@ createApp({
       bleed: false,
       ...saved?.settings,
     });
+    const usesHolderMask = computed(() => holderMaskActive(settings.value));
+    function setJukeboxModel(model) {
+      settings.value.jukeboxModel = model;
+      if (rockOlaModels.includes(model)) Object.assign(settings.value, rockOlaSize);
+    }
     const compositions = ref(
         saved?.compositions || [{ id: uid(), name: 'Composición 1', items: [] }],
       ),
@@ -2371,6 +2419,7 @@ createApp({
       const s = JSON.parse(JSON.stringify(settings.value)),
         dims = [...dimensions.value],
         per = capacity.value;
+      if (holderMaskActive(s)) s.bleed = false;
       const pages = Array.from({ length: pageCount.value }, (_, i) =>
         printSource.value === 'composition'
           ? placedItems.value.filter((x) => x.page === i)
@@ -2396,7 +2445,9 @@ createApp({
       pdfBusy.value = true;
       try {
         const job = printJob();
-        const bytes = await StudioPDF.create(job, makeSvg);
+        const bytes = await StudioPDF.create(job, (card, settings) =>
+          makeSvg(card, settings, 'print'),
+        );
         download(
           'title-studio-' + job.s.paper + '-' + job.s.orientation + '-1a1.pdf',
           bytes,
@@ -2431,13 +2482,20 @@ createApp({
         ? previewItems.value.map((item) => ({ ...item, x: item.x + printOffset.value }))
         : [],
     );
-    const printMarks = computed(() =>
-      settings.value.guides
-        ? StudioPDF.marks(settings.value, dimensions.value, previewPageItems.value)
-        : [],
-    );
+    const printMarks = computed(() => {
+      const s = settings.value;
+      return s.guides
+        ? StudioPDF.marks(
+            usesHolderMask.value ? { ...s, bleed: false } : s,
+            dimensions.value,
+            previewPageItems.value,
+          )
+        : [];
+    });
     const printBleeds = computed(() =>
-      StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
+      usesHolderMask.value
+        ? []
+        : StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
     );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
@@ -2657,6 +2715,9 @@ createApp({
       printMarks,
       printBleeds,
       printHasGutters,
+      usesHolderMask,
+      rockOlaModels,
+      setJukeboxModel,
       pinchEnabled,
       minZoom,
       maxZoom,
@@ -2782,9 +2843,9 @@ createApp({
       remove,
       undo,
       mobileClose,
-      svg: (c) => {
+      svg: (c, holderView) => {
         fontRevision.value;
-        return makeSvg(c, settings.value);
+        return makeSvg(c, settings.value, holderView);
       },
       applyAll: () => {
         const appearance = appearanceOf(styleAll.value ? batchStyle.value : current.value);

@@ -1,3 +1,8 @@
+# 7.33.1
+
+- Ajustes del proyecto incorpora perfiles Rock-Ola de 80,2 × 25,2 mm y una máscara opcional del portatarjetas.
+- El ancho y el alto de la tarjeta se editan desde Ajustes del proyecto.
+
 # 7.33.0
 
 - Impresión admite tamaños de papel personalizados en milímetros y conserva el tamaño real de las tarjetas.
