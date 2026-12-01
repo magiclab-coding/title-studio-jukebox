@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
@@ -30,6 +31,18 @@ const server = createServer(async (req, res) => {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch();
 await mkdir('.test-artifacts', { recursive: true });
+
+const pt = (mm) => Math.round(((mm * 72) / 25.4) * 1e6) / 1e6;
+function pdfCommands(bytes) {
+  const source = bytes.toString('latin1');
+  return Array.from(source.matchAll(/\/Length (\d+)\s+\/Filter \/FlateDecode\s*>>\nstream\n/g))
+    .map((match) => {
+      const start = match.index + match[0].length;
+      return inflateSync(bytes.subarray(start, start + Number(match[1]))).toString('latin1');
+    })
+    .join('\n');
+}
+
 try {
   async function checkViewport(width) {
     const start = performance.now();
@@ -62,6 +75,27 @@ try {
             );
           }
         }, distance);
+      };
+      const checkMouseNavigation = async (viewport, selector, property) => {
+        await viewport.scrollIntoViewIfNeeded();
+        const bounds = await viewport.boundingBox();
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + Math.min(bounds.height / 2, 245);
+        const before = await page
+          .locator(selector)
+          .evaluate((element, key) => Number(element.style.getPropertyValue(key)), property);
+        await page.mouse.move(x, y);
+        await page.mouse.wheel(0, -650);
+        await page.waitForFunction(
+          ([target, key, initial]) =>
+            Number(document.querySelector(target).style.getPropertyValue(key)) > initial,
+          [selector, property, before],
+        );
+        const scroll = await viewport.evaluate((el) => el.scrollTop);
+        await page.mouse.down({ button: 'middle' });
+        await page.mouse.move(x - 70, y - 70, { steps: 4 });
+        await page.mouse.up({ button: 'middle' });
+        assert.ok(await viewport.evaluate((el, old) => el.scrollTop > old, scroll));
       };
       if (width === 1280) {
         const canvas = page.locator('.canvas');
@@ -105,6 +139,12 @@ try {
         await page.mouse.move(Math.min(surface.x + surface.width, 1280) - 8, dragY);
         await secondSheet.locator('.positioned-label').waitFor();
         await page.mouse.up();
+        await zoom.selectOption('1');
+        await checkMouseNavigation(
+          canvas.locator('.composition-viewport'),
+          '.composition-pages',
+          '--zoom',
+        );
       }
       if (width === 360) {
         const canvas = page.locator('.canvas.pinch-surface');
@@ -225,21 +265,17 @@ try {
         assert.match(download.suggestedFilename(), /-1a1\.pdf$/);
         const pdfBytes = await readFile(await download.path());
         assert.ok(pdfBytes.subarray(0, 5).equals(Buffer.from('%PDF-')));
-        const pt = (n) => ((n * 72) / 25.4).toFixed(5);
+        const drawing = pdfCommands(pdfBytes);
+        assert.ok(drawing.includes(`${pt(pdfX1)} ${pt(pdfY1)} m\n${pt(pdfX2)} ${pt(pdfY2)} l`));
+        assert.ok(drawing.includes(`${pt(bleedX)} ${pt(bleedY)} ${pt(78)} ${pt(bleedHeight)} re`));
         assert.ok(
-          pdfBytes.includes(`${pt(pdfX1)} ${pt(297 - pdfY1)} m ${pt(pdfX2)} ${pt(297 - pdfY2)} l`),
+          drawing.includes(`${pt(bleedX + 1)} ${pt(49.25)} m\n${pt(bleedX + 1)} ${pt(50.75)} l`),
         );
-        assert.ok(
-          pdfBytes.includes(
-            `${pt(bleedX)} ${pt(297 - bleedY - bleedHeight)} ${pt(78)} ${pt(40)} re f Q`,
-          ),
-        );
-        assert.ok(
-          pdfBytes.includes(
-            `${pt(bleedX + 1)} ${pt(297 - 49.25)} m ${pt(bleedX + 1)} ${pt(297 - 50.75)} l`,
-          ),
-        );
-        assert.ok(pdfBytes.includes(`q ${pt(76)} 0 0 ${pt(38)}`));
+        assert.ok(drawing.includes(`${pt(76)} ${pt(38)} re`));
+        assert.ok(drawing.includes('BT\n'), 'El PDF conserva operadores de texto');
+        assert.ok(pdfBytes.includes('/FontFile2'), 'Incrusta una fuente TrueType');
+        assert.ok(pdfBytes.includes('/ToUnicode'), 'Incluye el mapa de caracteres seleccionables');
+        assert.ok(pdfBytes.includes('/PrintScaling /None'));
         const paper = page.getByLabel('Papel', { exact: true });
         const orientation = page.getByLabel('Orientación', { exact: true });
         await paper.selectOption('custom');
@@ -259,7 +295,7 @@ try {
         const customPdf = await customReady;
         const customBytes = await readFile(await customPdf.path());
         assert.ok(customBytes.includes(`/MediaBox [0 0 ${pt(240)} ${pt(180.5)}]`));
-        assert.ok(customBytes.includes(`q ${pt(76)} 0 0 ${pt(38)}`));
+        assert.ok(pdfCommands(customBytes).includes(`${pt(76)} ${pt(38)} re`));
         await paperWidth.fill('');
         await paperWidth.blur();
         assert.ok(await pdf.isDisabled());
@@ -307,6 +343,86 @@ try {
       }
       await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
       const release = page.locator('.settings-release');
+      if (width === 360 || width === 1280) {
+        const model = page.getByLabel('Modelo de jukebox', { exact: true });
+        const cardWidth = page.getByLabel('Ancho de la etiqueta · mm', { exact: true });
+        const cardHeight = page.getByLabel('Alto de la etiqueta · mm', { exact: true });
+        const manualSize = [await cardWidth.inputValue(), await cardHeight.inputValue()];
+        await model.selectOption('1448');
+        assert.ok(
+          await page
+            .getByText('Encaje en este modelo pendiente de verificar.', { exact: false })
+            .isVisible(),
+        );
+        await model.selectOption('1455-D');
+        assert.equal(await cardWidth.inputValue(), '80.2');
+        assert.equal(await cardHeight.inputValue(), '25.2');
+        const mask = page.getByRole('checkbox', { name: 'Máscara del portatarjetas' });
+        await mask.check();
+        await page
+          .locator('.panel.settings')
+          .screenshot({ path: `.test-artifacts/rockola-ajustes-${width}.png` });
+        await rail.getByRole('button', { name: /Composici[oó]n/ }).click();
+        const previousSheet = page.getByRole('button', { name: 'Hoja anterior', exact: true });
+        while (await previousSheet.isEnabled()) await previousSheet.click();
+        await page.getByLabel('Zoom de composición').selectOption('1.5');
+        const shaded = page.locator('.positioned-svg:has([data-holder-shade])').first();
+        const warning = shaded.locator('.holder-warning [data-holder-text]').first();
+        assert.equal(await warning.getAttribute('fill'), '#a32135');
+        assert.match(
+          await warning.locator('..').getAttribute('clip-path'),
+          /^url\(#holder-window-/,
+        );
+        await shaded.screenshot({ path: `.test-artifacts/rockola-composicion-${width}.png` });
+        await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
+        assert.equal(await page.getByLabel('Ancho · mm', { exact: true }).count(), 0);
+        assert.equal(await page.getByLabel('Alto · mm', { exact: true }).count(), 0);
+        const clipped = page.locator('.print-preview-card:has([data-holder-print])').first();
+        assert.equal(await clipped.locator('.holder-warning').count(), 0);
+        await clipped.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
+        assert.deepEqual(
+          await clipped.evaluate(async (card) => {
+            const svg = card.querySelector('svg');
+            const url = URL.createObjectURL(new Blob([svg.outerHTML], { type: 'image/svg+xml' }));
+            try {
+              const image = new Image();
+              image.src = url;
+              await image.decode();
+              const canvas = document.createElement('canvas');
+              canvas.width = 300;
+              canvas.height = 94;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(image, 0, 0, 300, 94);
+              return [
+                ctx.getImageData(2, 2, 1, 1).data[3],
+                ctx.getImageData(150, 47, 1, 1).data[3],
+              ];
+            } finally {
+              URL.revokeObjectURL(url);
+            }
+          }),
+          [0, 255],
+        );
+        if (width === 360) {
+          const downloaded = page.waitForEvent('download');
+          await page.getByRole('button', { name: /Descargar PDF · 1:1/ }).click();
+          const pdf = await downloaded;
+          const bytes = await readFile(await pdf.path());
+          assert.ok(pdfCommands(bytes).includes(`${pt(80.2)} ${pt(25.2)} re`));
+          await writeFile('.test-artifacts/rockola-impresion.pdf', bytes);
+        } else {
+          await checkMouseNavigation(
+            page.locator('.print-sheet-viewport'),
+            '.paper-sheet',
+            '--preview-zoom',
+          );
+        }
+        await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
+        await mask.uncheck();
+        await model.selectOption('');
+        await cardWidth.fill(manualSize[0]);
+        await cardHeight.fill(manualSize[1]);
+      }
       const { version } = JSON.parse(await readFile('package.json', 'utf8'));
       assert.equal(
         await release.getByRole('heading', { name: 'Versión ' + version, exact: true }).count(),
@@ -1178,6 +1294,11 @@ try {
       const linkedBackground = styleModal.locator('.custom-style-preview [data-text-background]');
       assert.equal(await linkedBackground.getAttribute('fill'), '#008000');
       const previewText = styleModal.locator('.custom-style-preview svg text');
+      const songSize = styleModal.getByLabel('Tamaño canciones', { exact: true });
+      assert.equal(
+        Number(await songSize.inputValue()),
+        Number(Number(await previewText.first().getAttribute('font-size')).toFixed(2)),
+      );
       if (width === 360) {
         // La canción A tiene una fuente propia en su capa, asignada en el editor.
         assert.equal(await previewText.first().getAttribute('font-family'), 'Courier Prime');

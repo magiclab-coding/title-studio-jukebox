@@ -1,3 +1,13 @@
+# 7.34.0
+
+- Ajustes del proyecto incorpora perfiles Rock-Ola de 80,2 × 25,2 mm y una máscara opcional del portatarjetas.
+- El ancho y el alto de la tarjeta se editan desde Ajustes del proyecto.
+- En Composición, los fragmentos ocultos de títulos y artistas aparecen en rojo.
+- El editor de capas y Estilo del diseño muestran el tamaño tipográfico efectivo.
+- Al cambiar el alto de la tarjeta, el texto conserva sus proporciones.
+- El PDF a escala 1:1 mantiene el texto editable y las fuentes TrueType incrustadas.
+- En pantallas grandes, la rueda amplía o reduce la hoja y el botón central la desplaza en Composición e Impresión.
+
 # 7.33.0
 
 - Impresión admite tamaños de papel personalizados en milímetros y conserva el tamaño real de las tarjetas.

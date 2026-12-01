@@ -1,5 +1,4 @@
-/* Self-contained PDF writer. Physical coordinates in points, no browser print layout.
-   Labels are rasterized at 600 dpi; each canvas is released before the next label. */
+/* Salida vectorial con coordenadas físicas en puntos. */
 globalThis.StudioPDF = {
   hasGutters({ gap }) {
     return gap >= 4;
@@ -87,132 +86,80 @@ globalThis.StudioPDF = {
   },
   async create({ s, dims, pages }, makeSvg) {
     await document.fonts?.ready;
-    // --- Objetos PDF y conversión de milímetros a puntos ---
-    const enc = new TextEncoder(),
-      objects = [null],
-      pt = (n) => ((n * 72) / 25.4).toFixed(5);
-    const add = (data) => {
-      objects.push(typeof data === 'string' ? enc.encode(data) : data);
-      return objects.length - 1;
+    const { PDFDocument, drawSvg } = await import('./vendor/pdf-export.js');
+    const pt = (mm) => (mm * 72) / 25.4;
+    const pdf = new PDFDocument({ autoFirstPage: false, margin: 0, pdfVersion: '1.7' });
+    pdf._root.data.ViewerPreferences = pdf.ref({ PrintScaling: 'None' });
+
+    const result = new Promise((resolve, reject) => {
+      const parts = [];
+      pdf.on('data', (part) => parts.push(part));
+      pdf.on('error', reject);
+      pdf.on('end', () => resolve(new Blob(parts, { type: 'application/pdf' })));
+    });
+    for (const [family, css] of Object.entries(globalThis.StudioFonts || {})) {
+      const encoded = /base64,([a-z0-9+/=]+)/i.exec(css)?.[1];
+      if (encoded)
+        pdf.registerFont(family, Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)).buffer);
+    }
+    const fontCallback = (stack) => {
+      const family = stack
+        .split(',')[0]
+        .trim()
+        .replace(/^['"]|['"]$/g, '');
+      if (globalThis.StudioFonts?.[family]) return family;
+      if (/georgia|times|^serif$/i.test(family)) return 'Playfair Display';
+      if (/courier|monospace/i.test(family)) return 'Courier Prime';
+      return 'DM Sans';
     };
-    const cat = (parts) => {
-      const n = parts.reduce((a, p) => a + p.length, 0),
-        out = new Uint8Array(n);
-      let k = 0;
-      for (const p of parts) {
-        out.set(p, k);
-        k += p.length;
-      }
-      return out;
-    };
-    // Length cuenta bytes, no caracteres: los datos de imagen también son binarios.
-    const stream = (dict, data) =>
-      cat([
-        enc.encode(`<< ${dict} /Length ${data.length} >>\nstream\n`),
-        data,
-        enc.encode('\nendstream'),
-      ]);
-    const catalog = add(''),
-      root = add(''),
-      ids = [];
-    // --- Rasterización de etiquetas y composición de cada página ---
+    const parser = new DOMParser();
+    const convertedImages = new Map();
+    const width = pt(s.width);
+    const height = pt(s.height);
     for (const items of pages) {
-      const resources = [],
-        commands = [];
-      for (const { x, y, width, height, fill } of StudioPDF.bleeds(s, dims, items)) {
-        const rgb = fill
-          .slice(1)
-          .match(/../g)
-          .map((channel) => (parseInt(channel, 16) / 255).toFixed(5));
-        commands.push(
-          `q ${rgb.join(' ')} rg ${pt(x)} ${pt(dims[1] - y - height)} ${pt(width)} ${pt(height)} re f Q`,
-        );
+      pdf.addPage({ size: dims.map(pt), margin: 0 });
+      for (const bleed of StudioPDF.bleeds(s, dims, items)) {
+        pdf.rect(pt(bleed.x), pt(bleed.y), pt(bleed.width), pt(bleed.height)).fill(bleed.fill);
       }
-      for (const [index, item] of items.entries()) {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil((s.width / 25.4) * 600);
-        canvas.height = Math.ceil((s.height / 25.4) * 600);
-        const url = URL.createObjectURL(
-          new Blob([makeSvg(item.card, s)], { type: 'image/svg+xml' }),
-        );
-        try {
-          const img = new Image();
-          await new Promise((resolve, reject) => {
-            img.onload = resolve;
-            img.onerror = () => reject(Error('No se pudo leer una etiqueta'));
-            img.src = url;
-          });
-          const ctx = canvas.getContext('2d');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const raw = atob(canvas.toDataURL('image/jpeg', 0.98).split(',')[1]),
-            bytes = Uint8Array.from(raw, (c) => c.charCodeAt(0));
-          const id = add(
-            stream(
-              `/Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,
-              bytes,
-            ),
-          );
-          resources.push(`/L${index} ${id} 0 R`);
-          // PDF usa el origen inferior izquierdo; la composición usa el superior izquierdo.
-          commands.push(
-            `q ${pt(s.width)} 0 0 ${pt(s.height)} ${pt(item.x)} ${pt(dims[1] - item.y - s.height)} cm /L${index} Do Q`,
-          );
-        } finally {
-          // Libera cada imagen antes de procesar la siguiente para limitar memoria en móvil.
-          URL.revokeObjectURL(url);
-          canvas.width = canvas.height = 0;
+      for (const item of items) {
+        const card = parser.parseFromString(makeSvg(item.card, s), 'image/svg+xml').documentElement;
+        card.setAttribute('width', width);
+        card.setAttribute('height', height);
+        card.querySelectorAll('style').forEach((style) => style.remove());
+        // PDFKit accepts PNG/JPEG. Convert only imported artwork it cannot embed directly.
+        for (const image of card.querySelectorAll('image')) {
+          const source = image.getAttribute('href');
+          if (!source || !/^data:image\/(svg\+xml|webp)[;,]/i.test(source)) continue;
+          if (!convertedImages.has(source)) {
+            const bitmap = new Image();
+            bitmap.src = source;
+            await bitmap.decode();
+            const canvas = document.createElement('canvas');
+            const scale = Math.min(1, 1800 / Math.max(bitmap.naturalWidth, bitmap.naturalHeight));
+            canvas.width = Math.max(1, Math.round(bitmap.naturalWidth * scale));
+            canvas.height = Math.max(1, Math.round(bitmap.naturalHeight * scale));
+            canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            convertedImages.set(source, canvas.toDataURL('image/png'));
+          }
+          image.setAttribute('href', convertedImages.get(source));
         }
+        pdf.save().rect(pt(item.x), pt(item.y), width, height).clip();
+        drawSvg(pdf, card, pt(item.x), pt(item.y), {
+          width,
+          height,
+          fontCallback,
+          assumePt: true,
+        });
+        pdf.restore();
       }
       if (s.guides) {
-        const segments = StudioPDF.marks(s, dims, items);
-        if (segments.length) {
-          commands.push(
-            'q 0.25 G ' + pt(0.18) + ' w',
-            ...segments.map(
-              ([x1, y1, x2, y2]) =>
-                `${pt(x1)} ${pt(dims[1] - y1)} m ${pt(x2)} ${pt(dims[1] - y2)} l`,
-            ),
-            'S Q',
-          );
-        }
+        pdf.lineWidth(pt(0.18)).strokeColor('#404040');
+        for (const [x1, y1, x2, y2] of StudioPDF.marks(s, dims, items))
+          pdf.moveTo(pt(x1), pt(y1)).lineTo(pt(x2), pt(y2));
+        pdf.stroke();
       }
-      const content = add(stream('', enc.encode(commands.join('\n'))));
-      ids.push(
-        add(
-          `<< /Type /Page /Parent ${root} 0 R /MediaBox [0 0 ${pt(dims[0])} ${pt(dims[1])}] /Resources << /XObject << ${resources.join(' ')} >> >> /Contents ${content} 0 R >>`,
-        ),
-      );
     }
-    // --- Árbol de páginas y preferencia de impresión sin escalado ---
-    objects[catalog] = enc.encode(
-      `<< /Type /Catalog /Pages ${root} 0 R /ViewerPreferences << /PrintScaling /None >> >>`,
-    );
-    objects[root] = enc.encode(
-      `<< /Type /Pages /Count ${ids.length} /Kids [${ids.map((i) => i + ' 0 R').join(' ')}] >>`,
-    );
-    // --- Tabla de referencias cruzadas ---
-    // Cada desplazamiento apunta al primer byte de su objeto dentro del archivo final.
-    const parts = [enc.encode('%PDF-1.4\n')],
-      offsets = [0];
-    let length = parts[0].length;
-    for (let i = 1; i < objects.length; i++) {
-      offsets.push(length);
-      const part = cat([enc.encode(`${i} 0 obj\n`), objects[i], enc.encode('\nendobj\n')]);
-      parts.push(part);
-      length += part.length;
-    }
-    parts.push(
-      enc.encode(
-        `xref\n0 ${objects.length}\n0000000000 65535 f \n` +
-          offsets
-            .slice(1)
-            .map((o) => String(o).padStart(10, '0') + ' 00000 n \n')
-            .join('') +
-          `trailer\n<< /Size ${objects.length} /Root ${catalog} 0 R >>\nstartxref\n${length}\n%%EOF`,
-      ),
-    );
-    return cat(parts);
+    pdf.end();
+    return result;
   },
 };

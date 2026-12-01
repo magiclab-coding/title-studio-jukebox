@@ -12,7 +12,26 @@ Aplicación para organizar discos de vinilo y diseñar sus etiquetas de jukebox.
 - Crear composiciones con discos de cualquier colección, huecos, varias hojas y estilos independientes.
 - Personalizar los textos de cada tarjeta conservando los originales del disco.
 - Ajustar fuentes, tamaños y colores, con avisos cuando el texto se recorta.
-- Descargar un PDF a escala 1:1 con las medidas físicas de las etiquetas.
+- Descargar un PDF a escala 1:1 con texto seleccionable y fuentes incrustadas.
+
+En **Ajustes del proyecto → Modelo de jukebox**, el perfil Rock-Ola 1455-D
+aplica 80,2 × 25,2 mm. Los otros perfiles Rock-Ola usan las mismas medidas
+como referencia hasta comprobar el encaje en su portatarjetas. Para cambiar
+el ancho y el alto manualmente, elige **Medidas personalizadas**.
+
+**Máscara del portatarjetas** atenúa lo que queda fuera de su abertura en
+Composición y marca en rojo los fragmentos ocultos de títulos y artistas.
+La vista previa de impresión y el PDF ocultan esa zona. El recorte de la tarjeta
+sigue siendo rectangular. Con la máscara activa, se suspende la extensión de
+fondo. En **Impresión** se ajustan las medidas del papel personalizado.
+
+En pantallas grandes, usa la rueda del ratón para ampliar o reducir la hoja y
+arrastra con el botón central para desplazarla en **Composición** e **Impresión**.
+En móvil, puedes cambiar el zoom con dos dedos.
+
+El tamaño de fuente se muestra en las mismas unidades del diseño en el editor
+de capas y en **Estilo del diseño**. El control de canciones toma como referencia
+la primera capa de título visible si las dos caras usan tamaños diferentes.
 
 ## Desarrollo local
 

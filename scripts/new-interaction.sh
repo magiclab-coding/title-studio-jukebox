@@ -8,7 +8,12 @@ slug="${1:?Usage: bash scripts/new-interaction.sh short-description}"
 [[ -z "$(git status --porcelain)" ]] || { echo 'Commit or stash existing changes first.' >&2; exit 1; }
 # La base se actualiza desde GitHub, no desde una rama local posiblemente antigua.
 git fetch origin develop
-branch="feature/$(date -u +%Y%m%d-%H%M%S)-${slug}"
+branch="feature/${slug}"
+remote_branch="$(git ls-remote --heads origin "refs/heads/$branch")"
+if [[ -n "$remote_branch" ]]; then
+  echo "Branch $branch already exists on origin. Choose a more specific description." >&2
+  exit 1
+fi
 git switch --create "$branch" origin/develop
 git push --set-upstream origin "$branch"
 printf 'Interaction branch: %s\n' "$branch"
