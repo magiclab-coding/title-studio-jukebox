@@ -558,23 +558,26 @@
       : card.fontOverride && isSong(e);
     return (!override && e.font) || styleFont;
   }
-  function styleFonts(card) {
+  function styleTextLayers(card) {
     const text = card.customDesign?.elements.filter(
       (e) => e.type === 'text' && e.visible !== false,
     );
-    const song = text?.find(isSong);
-    const artist = text?.find(isArtist);
+    return { song: text?.find(isSong), artist: text?.find(isArtist) };
+  }
+  function styleFonts(card) {
+    const { song, artist } = styleTextLayers(card);
     const font = song ? textFamily(song, card) : card.font || 'Georgia';
     const artistFont = artist ? textFamily(artist, card) : card.artistFont || font;
     return { font, artistFont: card.artistFont || artistFont !== font ? artistFont : '' };
   }
+  function textScale(e, card) {
+    if (isArtist(e)) return (card.artistPx ?? 19) / 19;
+    if (isSong(e)) return (card.titlePx ?? 20) / 20;
+    return 1;
+  }
   function metrics(e, card, fit) {
-    const artist = isArtist(e);
     const family = textFamily(e, card);
-    const scale = artist ? (card.artistPx ?? 19) / 19 : (card.titlePx ?? 20) / 20;
-    const px =
-      e.fontSize *
-      (e.field && ['artist', 'artistA', 'artistB', 'a', 'b'].includes(e.field) ? scale : 1);
+    const px = e.fontSize * textScale(e, card);
     return { ...fit(content(e, card), family, px, e.width), family, px };
   }
   function overflow(card, key, fit) {
@@ -591,6 +594,7 @@
   function render(card, settings, helpers, selected = '') {
     const design = normalizeDesign(card.customDesign);
     const H = (300 * settings.height) / settings.width;
+    const verticalScale = H / 150;
     const fonts = new Set([card.font || 'DM Sans', card.artistFont || card.font || 'DM Sans']);
     const normalizedCard = { ...card, customDesign: design };
     let layers = '';
@@ -601,17 +605,21 @@
       const fill = roleColor(card, e.colorRole, e.fill);
       const shapeFill = e.fillEnabled ? fill : 'none';
       const stroke = e.strokeRole === 'fixed' ? e.stroke : color(card[e.strokeRole], e.stroke);
+      // Reubica las capas de texto en la nueva altura sin deformar sus glifos.
+      const isText = e.type === 'text';
+      const layerHeight = isText ? e.height * verticalScale : e.height;
       const transform =
+        (isText ? '' : 'scale(1 ' + verticalScale + ') ') +
         'translate(' +
         e.x +
         ' ' +
-        e.y +
+        (isText ? e.y * verticalScale : e.y) +
         ') rotate(' +
         e.rotation +
         ' ' +
         e.width / 2 +
         ' ' +
-        e.height / 2 +
+        layerHeight / 2 +
         ')';
       let shape = '';
       if (e.type === 'text') {
@@ -626,10 +634,13 @@
         shape =
           '<text data-text-layer="' +
           escape(e.id) +
+          (m.text && textFill !== 'transparent' && (isSong(e) || isArtist(e))
+            ? '" data-holder-text="true'
+            : '') +
           '" x="' +
           x +
           '" y="' +
-          e.height / 2 +
+          layerHeight / 2 +
           '" dominant-baseline="' +
           e.baseline +
           '" text-anchor="' +
@@ -648,9 +659,9 @@
           const width = Math.min(e.width, m.width + 8);
           const offset = { left: 0, center: width / 2, right: width }[e.align];
           const shift = m[e.baseline] || 0;
-          const baseline = e.height / 2 + shift;
+          const baseline = layerHeight / 2 + shift;
           const top = Math.min(0, baseline - (m.ascent ?? m.px * 0.85) - 2);
-          const bottom = Math.max(e.height, baseline + (m.descent ?? m.px * 0.25) + 2);
+          const bottom = Math.max(layerHeight, baseline + (m.descent ?? m.px * 0.25) + 2);
           shape =
             '<rect data-text-background="true" x="' +
             (x - offset) +
@@ -756,7 +767,7 @@
           ? '<rect width="' +
             e.width +
             '" height="' +
-            e.height +
+            layerHeight +
             '" fill="none" stroke="#b9553b" stroke-width="1" stroke-dasharray="3 2"/>'
           : '') +
         '</g>';
@@ -777,11 +788,9 @@
       H +
       '" fill="' +
       color(card.paper, '#ffffff') +
-      '"/><g transform="scale(1 ' +
-      H / 150 +
-      ')">' +
+      '"/>' +
       layers +
-      '</g></svg>'
+      '</svg>'
     );
   }
   globalThis.StudioTemplateTools = {
@@ -800,6 +809,8 @@
     overflow,
     metrics,
     styleFonts,
+    styleTextLayers,
+    textScale,
   };
 })();
 
@@ -875,6 +886,13 @@ globalThis.StudioComponents.TemplateDesigner = {
     preview() {
       return this.renderCard(this.previewCard);
     },
+    layerTextSize() {
+      const layer = this.selectedLayer;
+      if (!layer) return null;
+      return +(
+        layer.fontSize * globalThis.StudioTemplateTools.textScale(layer, this.model)
+      ).toFixed(2);
+    },
     selectionStyle() {
       const e = this.selectedLayer;
       if (!e || !e.visible) return {};
@@ -915,6 +933,13 @@ globalThis.StudioComponents.TemplateDesigner = {
     globalThis.document?.fonts?.removeEventListener('loadingdone', this.updateTextBounds);
   },
   methods: {
+    setLayerTextSize(value) {
+      const size = Number(value);
+      if (!Number.isFinite(size) || size <= 0) return;
+      const layer = this.selectedLayer;
+      const base = size / globalThis.StudioTemplateTools.textScale(layer, this.model);
+      layer.fontSize = Math.min(100, Math.max(4, base));
+    },
     updateTextBounds() {
       const layer = this.selectedLayer;
       const text =
@@ -925,15 +950,16 @@ globalThis.StudioComponents.TemplateDesigner = {
         return;
       }
       const { y, height } = text.getBBox();
+      const verticalScale = (2 * this.settings.height) / this.settings.width;
       const background = text.previousElementSibling;
       if (background?.hasAttribute('data-text-background')) {
         const box = background.getBBox();
         this.textBounds = {
           id: layer.id,
           x: box.x,
-          y: box.y,
+          y: box.y / verticalScale,
           width: box.width,
-          height: box.height,
+          height: box.height / verticalScale,
         };
         return;
       }
@@ -941,7 +967,13 @@ globalThis.StudioComponents.TemplateDesigner = {
       const width = text.getComputedTextLength() + 4;
       // Usa las dimensiones del texto dibujado y mantiene su anclaje al crecer.
       const offset = { left: 0, center: width / 2, right: width }[layer.align];
-      this.textBounds = { id: layer.id, x: anchor - offset, y: y - 2, width, height: height + 4 };
+      this.textBounds = {
+        id: layer.id,
+        x: anchor - offset,
+        y: (y - 2) / verticalScale,
+        width,
+        height: (height + 4) / verticalScale,
+      };
     },
     remember() {
       const next = JSON.stringify(this.model);
@@ -1358,7 +1390,7 @@ globalThis.StudioComponents.TemplateDesigner = {
                     <font-picker v-if="!selectedLayer.locked" v-model="selectedLayer.font" :options="fonts" label="Fuente de la capa" sample="Título de la cara A" inherit></font-picker>
                     <p v-else class="small-muted">Fuente de la capa: {{ selectedLayer.font || 'Heredar' }}</p>
                     <div class="designer-measures">
-                      <label>Tamaño · px<input type="number" min="4" max="100" v-model.number="selectedLayer.fontSize" /></label>
+                      <label>Tamaño · px<input type="number" min="1" step="any" :value="layerTextSize" @change="setLayerTextSize($event.target.value)" /></label>
                       <label>Alineación<select v-model="selectedLayer.align"><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option></select></label>
                     </div>
                   </template>

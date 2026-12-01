@@ -1486,8 +1486,23 @@ textarea {
 .print-preview-card svg {
   overflow: hidden;
 }
+.holder-warning-note {
+  color: #a32135;
+}
 .print-sheet-viewport {
   overflow: auto;
+}
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  .composition-viewport,
+  .print-sheet-viewport {
+    max-height: max(360px, calc(100dvh - 260px));
+    overflow: auto;
+  }
+  .sheet-panning,
+  .sheet-panning * {
+    cursor: grabbing !important;
+    user-select: none;
+  }
 }
 .print-sheet-viewport .paper-sheet {
   width: calc(100% * var(--preview-zoom, 1));

@@ -152,6 +152,21 @@ test('campos vinculados, color, visibilidad, orden y recorte usan el mismo dibuj
   assert.doesNotMatch(tools.render(card, { width: 76, height: 38 }, { fit }), />WW/);
 });
 
+test('cambiar la altura reubica el centro del texto y conserva los glifos', () => {
+  const artist = tools.element('text', 'artist');
+  Object.assign(artist, { y: 65, height: 20, rotation: 12 });
+  const card = { ...sample, customDesign: { elements: [artist] } };
+  const render = (height) =>
+    new DOMParser()
+      .parseFromString(tools.render(card, { width: 80, height }, { fit }), 'image/svg+xml')
+      .querySelector('text');
+  const tall = render(40);
+  const short = render(25);
+  assert.equal(short.getAttribute('font-size'), tall.getAttribute('font-size'));
+  assert.equal(Number(short.getAttribute('y')), Number(tall.getAttribute('y')) * 0.625);
+  assert.match(short.parentElement.getAttribute('transform'), /^translate.*rotate\(12 /);
+});
+
 test('SVG importado conserva gráficos, transformaciones y degradados sin contenido activo', () => {
   const source =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50" onload="alert(1)"><defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/></linearGradient></defs><g transform="translate(2 3)" style="fill:url(#g);stroke:#000000"><path d="M0 0H90V40Z"/></g><use href="#g"/><script>alert(1)</script><foreignObject><iframe src="https://evil.invalid"/></foreignObject><image href="https://evil.invalid/x"/><a href="javascript:alert(1)"><rect width="4"/></a></svg>';

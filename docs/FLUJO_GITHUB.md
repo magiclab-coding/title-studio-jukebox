@@ -4,7 +4,7 @@
 
 ## Desarrollo
 
-Cada interacción crea una rama `feature/YYYYMMDD-HHMMSS-descripcion` desde la
+Cada interacción crea una rama `feature/descripcion` desde la
 última revisión de `develop`. Puede utilizarse:
 
 ```sh

@@ -375,7 +375,7 @@ function labelAvailable(style, artist) {
     }[style] || 280
   );
 }
-function labelField(card, key, settings) {
+function labelField(card, key) {
   if (card.customDesign) {
     return { truncated: StudioTemplateTools.overflow(card, key, fitLabelText) };
   }
@@ -384,8 +384,7 @@ function labelField(card, key, settings) {
   const basePx = artist
     ? (card.artistPx ?? (19 * (+card.artistSize || 100)) / 100)
     : (card.titlePx ?? (20 * (+card.size || 100)) / 100);
-  const scale = Math.min(1, (300 * settings.height) / settings.width / 150);
-  const px = (+basePx || 20) * scale;
+  const px = +basePx || 20;
   const available = labelAvailable(card.style, artist);
   return {
     ...fitLabelText(artist ? artistName(card) : card[key], family, px, available),
@@ -426,7 +425,57 @@ function inkBackdrop(card, key) {
   }
   return paper;
 }
-function makeSvg(c, settings) {
+const rockOlaModels = [
+  '1455-D',
+  '1455-S',
+  '1436',
+  '1438',
+  '1446',
+  '1448',
+  '1454',
+  '1458',
+  '1465',
+  '1468 (Tempo I)',
+  '1468ST (Tempo I)',
+  '1475 (Tempo I)',
+  '1475ST (Tempo I)',
+];
+const rockOlaSize = { width: 80.2, height: 25.2 };
+// Contorno amarillo del SVG de referencia, en su viewBox original.
+const rockOlaOpening =
+  'M483.21 30.69c-3.5,-5.99 -9.16,-9.67 -16.23,-9.67l-404.93 0c-10.18,0 -18.44,8.26 -18.44,18.44 0,4.19 1.11,6.83 3.14,10.29l60.37 103.35c4.1,7.02 8,11.75 17.19,11.75l405.3 0c10.18,0 18.44,-8.26 18.44,-18.44 0,-4.06 -1.32,-7.96 -3.77,-11.18l-61.06 -104.54z';
+function holderMaskActive(settings) {
+  return settings.holderMask === true && rockOlaModels.includes(settings.jukeboxModel);
+}
+let holderClipId = 0;
+function makeSvg(card, settings, holderView) {
+  const svg = makeCardArtwork(card, settings);
+  if (!holderView || !holderMaskActive(settings)) return svg;
+  const transform = `scale(${300 / 591.54} ${(300 * settings.height) / settings.width / 185.87})`;
+  const id = 'holder-window-' + ++holderClipId;
+  const start = svg.indexOf('>') + 1;
+  const artwork = svg.slice(start, -6);
+  if (holderView === 'composition') {
+    const outside = `d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}"`;
+    const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
+      tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
+    );
+    return (
+      svg.slice(0, -6) +
+      `<path data-holder-shade="" ${outside} fill="white" fill-opacity="0.84" fill-rule="evenodd"/>` +
+      `<defs><clipPath id="${id}"><path ${outside} clip-rule="evenodd"/></clipPath></defs>` +
+      `<g class="holder-warning" visibility="hidden" clip-path="url(#${id})" aria-hidden="true">${warning}</g></svg>`
+    );
+  }
+  return (
+    svg.slice(0, start) +
+    `<defs><clipPath id="${id}"><path d="${rockOlaOpening}" transform="${transform}"/></clipPath></defs>` +
+    `<g data-holder-print="" clip-path="url(#${id})">` +
+    artwork +
+    '</g></svg>'
+  );
+}
+function makeCardArtwork(c, settings) {
   if (c.customDesign) return StudioTemplateTools.render(c, settings, { fit: fitLabelText });
   const paper = cardPaint(c.paper, '#ffffff');
   const ink = c.ink === 'auto' ? StudioColorTools.automaticInk(paper) : cardPaint(c.ink, '#005bbb');
@@ -445,14 +494,15 @@ function makeSvg(c, settings) {
   const titlePx = c.titlePx ?? (20 * (+c.size || 100)) / 100;
   const artistPx = c.artistPx ?? (19 * (+c.artistSize || 100)) / 100;
   // El dibujo mantiene el tamaño y solo acorta cuando los glifos exceden el ancho.
-  const textSize = (_, px) => (+px || 20) * Math.min(1, sy);
   const tx = (text, y, px, family = font, fill = ink) => {
     const available = labelAvailable(c.style, y === 75);
-    const fitted = fitLabelText(text, family, textSize(text, px), available);
+    const size = +px || 20;
+    const fitted = fitLabelText(text, family, size, available);
     const binding = c.designBindings
       ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
-    return `<text ${binding}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${textSize(text, px)}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
+    const holderText = [37, 75, 112].includes(y) && fitted.text && fill !== 'transparent';
+    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
   // Las fuentes se incrustan también en el SVG: la exportación y el PDF usan el mismo dibujo.
   const fontCss = [...new Set([font, artistFont])]
@@ -462,12 +512,14 @@ function makeSvg(c, settings) {
     artistFill = artistInk;
   const line = (y, weight = 1, dash = '0') =>
     `<path d="M10 ${y * sy}H290" stroke="${decorationInk}" stroke-width="${weight}" stroke-dasharray="${dash}" fill="none"/>`;
+  const sparkle = (x, y, radius) =>
+    `<path d="M0 -1Q.22 -.22 1 0Q.22 .22 0 1Q-.22 .22 -1 0Q-.22 -.22 0 -1Z" transform="translate(${x} ${y * sy}) scale(${radius})" fill="${decorationInk}"/>`;
   const centerHalf = Math.min(
     140,
     measureLabelText(
-      fitLabelText(name, artistFont, textSize(name, artistPx), labelAvailable(c.style, true)).text,
+      fitLabelText(name, artistFont, +artistPx || 20, labelAvailable(c.style, true)).text,
       artistFont,
-      textSize(name, artistPx),
+      +artistPx || 20,
     ) /
       2 +
       8,
@@ -484,10 +536,8 @@ function makeSvg(c, settings) {
       art += `<path d="M0 ${75 * sy}H300" stroke="${decorationInk}" stroke-width="${c.style === 'classic-box' ? 14 : 2}"/><rect x="30" y="${57 * sy}" width="240" height="${36 * sy}" rx="${c.style === 'star-round' ? 18 : 0}" fill="${paper}" stroke="${decorationInk}" stroke-width="2.5"/>`;
       if (c.style === 'notes')
         for (const x of [8, 280])
-          art += `<text x="${x}" y="${81 * sy}" fill="${decorationInk}" font-size="23">♪</text>`;
-      if (c.style === 'star-round')
-        for (const x of [13, 287])
-          art += `<text x="${x}" y="${82 * sy}" text-anchor="middle" fill="${decorationInk}" font-size="22">✦</text>`;
+          art += `<path d="M8 0h1c0 3 6 4 5 9-1-2-3-3-5-4v9c0 5-9 7-9 3 0-3 5-5 8-4Z" transform="translate(${x} ${75 * sy - 9})" fill="${decorationInk}"/>`;
+      if (c.style === 'star-round') for (const x of [13, 287]) art += sparkle(x, 75, 9);
     }
   } else if (c.style === 'retro-stamp') {
     art = `<rect x="4" y="${10 * sy}" width="35" height="${130 * sy}" rx="9" fill="${decorationInk}" opacity=".12"/><text transform="translate(28 ${130 * sy}) rotate(-90)" fill="${decorationInk}" font-family="Oswald" font-size="22">ROCK</text><rect x="44" y="${14 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/><rect x="44" y="${94 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/>`;
@@ -510,8 +560,7 @@ function makeSvg(c, settings) {
     art = `<path d="M10 ${50 * sy}H124L140 ${54 * sy}L124 ${58 * sy}H10Z M290 ${92 * sy}H176L160 ${96 * sy}L176 ${100 * sy}H290Z" fill="${decorationInk}"/>`;
   } else if (c.style === 'stars') {
     art = `<path d="M12 ${56 * sy}H288 M12 ${94 * sy}H288" stroke="${decorationInk}"/>`;
-    for (const x of [20, 40, 260, 280])
-      art += `<text x="${x}" y="${78 * sy}" text-anchor="middle" font-size="12" fill="${decorationInk}">✦</text>`;
+    for (const x of [20, 40, 260, 280]) art += sparkle(x, 75, 5);
   } else if (c.style === 'stamp') {
     art =
       line(55, 2, '5 3') +
@@ -641,6 +690,8 @@ createApp({
       name: 'The Jukebox Edition',
       width: saved?.width || 76,
       height: saved?.height || 38,
+      jukeboxModel: '',
+      holderMask: false,
       rpm: '45 RPM',
       paper: 'A4',
       paperWidth: 210,
@@ -652,6 +703,11 @@ createApp({
       bleed: false,
       ...saved?.settings,
     });
+    const usesHolderMask = computed(() => holderMaskActive(settings.value));
+    function setJukeboxModel(model) {
+      settings.value.jukeboxModel = model;
+      if (rockOlaModels.includes(model)) Object.assign(settings.value, rockOlaSize);
+    }
     const compositions = ref(
         saved?.compositions || [{ id: uid(), name: 'Composición 1', items: [] }],
       ),
@@ -736,6 +792,9 @@ createApp({
     );
     // --- Selección, navegación y estado temporal de la interfaz ---
     const mobileTouch = window.matchMedia?.('(max-width: 900px) and (pointer: coarse)');
+    const desktopMouse = window.matchMedia?.(
+      '(min-width: 901px) and (hover: hover) and (pointer: fine)',
+    );
     const pinchEnabled = ref(mobileTouch?.matches || false);
     const minZoom = 0.65;
     const maxZoom = computed(() => (pinchEnabled.value ? 6 : 3));
@@ -1065,7 +1124,7 @@ createApp({
       return Object.fromEntries(
         ['artist', 'artistB', 'a', 'b'].map((key) => [
           key,
-          Boolean(draft.value[key]) && labelField(draft.value, key, settings.value).truncated,
+          Boolean(draft.value[key]) && labelField(draft.value, key).truncated,
         ]),
       );
     });
@@ -1139,6 +1198,26 @@ createApp({
             : current.value,
     );
     const styleFonts = computed(() => StudioTemplateTools.styleFonts(styleCard.value));
+    const styleTextFactors = computed(() => {
+      const card = styleCard.value;
+      if (!card.customDesign) return { titlePx: 1, artistPx: 1 };
+      const { song, artist } = StudioTemplateTools.styleTextLayers(card);
+      return { titlePx: (song?.fontSize ?? 20) / 20, artistPx: (artist?.fontSize ?? 19) / 19 };
+    });
+    const styleTextSizes = computed(() => {
+      const card = styleCard.value;
+      const factors = styleTextFactors.value;
+      return {
+        titlePx: +((card.titlePx ?? 20) * factors.titlePx).toFixed(2),
+        artistPx: +((card.artistPx ?? 19) * factors.artistPx).toFixed(2),
+      };
+    });
+    function setStyleTextSize(key, value) {
+      const size = Number(value);
+      if (!Number.isFinite(size) || size <= 0) return;
+      const base = size / styleTextFactors.value[key];
+      styleCard.value[key] = Math.min(48, Math.max(6, base));
+    }
     function openStyle(onDraft = false, panel = 'edit') {
       defaultStyleId.value = '';
       stylePanel.value = panel;
@@ -1505,7 +1584,7 @@ createApp({
       const positions = composition.value?.items.filter((item) => item.cardId === card.id) || [];
       const examples = positions.length ? positions.map(renderedCard) : [card];
       return examples.some(
-        (example) => Boolean(example[key]) && labelField(example, key, settings.value).truncated,
+        (example) => Boolean(example[key]) && labelField(example, key).truncated,
       );
     };
     function toggleVisibleDiscs(event) {
@@ -1961,6 +2040,49 @@ createApp({
     }
     // --- Pellizco de dos dedos: cambia la vista, sin cambiar las medidas del papel. ---
     const printZoom = ref(1);
+    function wheelZoom(event, surface) {
+      if (!desktopMouse?.matches || !event.deltaY || dragActive.value) return;
+      event.preventDefault();
+      const viewport = event.currentTarget;
+      const artwork = viewport.firstElementChild;
+      const scale = surface === 'composition' ? zoom : printZoom;
+      const old = scale.value;
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+      const next = Math.max(minZoom, Math.min(maxZoom.value, old * Math.exp(-delta * 0.002)));
+      if (next === old) return;
+      const { left, top } = artwork.getBoundingClientRect();
+      const x = event.clientX - left;
+      const y = event.clientY - top;
+      scale.value = next;
+      Vue.nextTick(() => {
+        const rect = artwork.getBoundingClientRect();
+        viewport.scrollLeft += rect.left + x * (next / old) - event.clientX;
+        viewport.scrollTop += rect.top + y * (next / old) - event.clientY;
+      });
+    }
+    let pan;
+    function startPan(event) {
+      if (!desktopMouse?.matches || event.button !== 1 || event.pointerType !== 'mouse') return;
+      event.preventDefault();
+      const viewport = event.currentTarget;
+      pan = {
+        id: event.pointerId,
+        x: event.clientX + viewport.scrollLeft,
+        y: event.clientY + viewport.scrollTop,
+      };
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add('sheet-panning');
+    }
+    function movePan(event) {
+      if (pan?.id !== event.pointerId) return;
+      event.currentTarget.scrollLeft = pan.x - event.clientX;
+      event.currentTarget.scrollTop = pan.y - event.clientY;
+    }
+    function endPan(event) {
+      if (pan?.id !== event.pointerId) return;
+      pan = null;
+      event.currentTarget.classList.remove('sheet-panning');
+    }
     let pinch;
     const touchDistance = (touches) =>
       Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
@@ -2371,6 +2493,7 @@ createApp({
       const s = JSON.parse(JSON.stringify(settings.value)),
         dims = [...dimensions.value],
         per = capacity.value;
+      if (holderMaskActive(s)) s.bleed = false;
       const pages = Array.from({ length: pageCount.value }, (_, i) =>
         printSource.value === 'composition'
           ? placedItems.value.filter((x) => x.page === i)
@@ -2396,7 +2519,9 @@ createApp({
       pdfBusy.value = true;
       try {
         const job = printJob();
-        const bytes = await StudioPDF.create(job, makeSvg);
+        const bytes = await StudioPDF.create(job, (card, settings) =>
+          makeSvg(card, settings, 'print'),
+        );
         download(
           'title-studio-' + job.s.paper + '-' + job.s.orientation + '-1a1.pdf',
           bytes,
@@ -2431,13 +2556,20 @@ createApp({
         ? previewItems.value.map((item) => ({ ...item, x: item.x + printOffset.value }))
         : [],
     );
-    const printMarks = computed(() =>
-      settings.value.guides
-        ? StudioPDF.marks(settings.value, dimensions.value, previewPageItems.value)
-        : [],
-    );
+    const printMarks = computed(() => {
+      const s = settings.value;
+      return s.guides
+        ? StudioPDF.marks(
+            usesHolderMask.value ? { ...s, bleed: false } : s,
+            dimensions.value,
+            previewPageItems.value,
+          )
+        : [];
+    });
     const printBleeds = computed(() =>
-      StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
+      usesHolderMask.value
+        ? []
+        : StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
     );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
@@ -2622,6 +2754,8 @@ createApp({
       inkBackdrop,
       setStyleFont,
       styleFonts,
+      styleTextSizes,
+      setStyleTextSize,
       styleCard,
       useTemplate,
       actionCardId,
@@ -2653,10 +2787,17 @@ createApp({
       startPinch,
       movePinch,
       endPinch,
+      wheelZoom,
+      startPan,
+      movePan,
+      endPan,
       printZoom,
       printMarks,
       printBleeds,
       printHasGutters,
+      usesHolderMask,
+      rockOlaModels,
+      setJukeboxModel,
       pinchEnabled,
       minZoom,
       maxZoom,
@@ -2782,9 +2923,9 @@ createApp({
       remove,
       undo,
       mobileClose,
-      svg: (c) => {
+      svg: (c, holderView) => {
         fontRevision.value;
-        return makeSvg(c, settings.value);
+        return makeSvg(c, settings.value, holderView);
       },
       applyAll: () => {
         const appearance = appearanceOf(styleAll.value ? batchStyle.value : current.value);

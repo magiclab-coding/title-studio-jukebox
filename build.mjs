@@ -1,6 +1,6 @@
 import { mkdir, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { transform } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { minify } from 'html-minifier-terser';
 
 // --- Distribución de producción ---
@@ -18,7 +18,34 @@ for (const [source, target] of [
 // El icono se publica sin alterar la imagen original.
 for (const file of ['favicon.png', 'favicon.ico']) await copyFile('src/' + file, 'dist/' + file);
 
-await import('./scripts/build-fonts.mjs');
+const { pdfFonts } = await import('./scripts/build-fonts.mjs');
+for (const name of ['pdfkit', 'svg-to-pdfkit'])
+  await copyFile('node_modules/' + name + '/LICENSE', 'dist/licenses/' + name + '.txt');
+
+// El exportador se carga únicamente al descargar el PDF.
+const [{ contents: pdfExporter }] = (
+  await build({
+    stdin: {
+      contents:
+        "export {default as PDFDocument} from 'pdfkit/js/pdfkit.standalone.js'; export {default as drawSvg} from 'svg-to-pdfkit';" +
+        'export const pdfFonts = ' +
+        JSON.stringify(pdfFonts) +
+        ';',
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    format: 'esm',
+    minify: true,
+    write: false,
+    target: 'es2020',
+    legalComments: 'eof',
+  })
+).outputFiles;
+const pdfPath =
+  'vendor/pdf-export-' +
+  createHash('sha256').update(pdfExporter).digest('hex').slice(0, 12) +
+  '.js';
+await writeFile('dist/' + pdfPath, pdfExporter);
 
 // La información de Configuración se empaqueta con la misma revisión que la aplicación.
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
@@ -42,6 +69,7 @@ await writeFile(
 // No se renombran propiedades públicas utilizadas por las plantillas de Vue.
 for (const file of ['app.js', 'components.js', 'designer.js', 'pdf.js', 'style.css']) {
   let source = await readFile('src/' + file, 'utf8');
+  if (file === 'pdf.js') source = source.replace('vendor/pdf-export.js', pdfPath);
   // Las plantillas de los controles son HTML dentro de cadenas JavaScript.
   if (file === 'components.js' || file === 'designer.js') {
     for (const match of [...source.matchAll(/template: `([\s\S]*?)`/g)]) {
