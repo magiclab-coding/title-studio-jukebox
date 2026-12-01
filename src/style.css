@@ -1492,6 +1492,18 @@ textarea {
 .print-sheet-viewport {
   overflow: auto;
 }
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+  .composition-viewport,
+  .print-sheet-viewport {
+    max-height: max(360px, calc(100dvh - 260px));
+    overflow: auto;
+  }
+  .sheet-panning,
+  .sheet-panning * {
+    cursor: grabbing !important;
+    user-select: none;
+  }
+}
 .print-sheet-viewport .paper-sheet {
   width: calc(100% * var(--preview-zoom, 1));
   max-width: calc(580px * var(--preview-zoom, 1));

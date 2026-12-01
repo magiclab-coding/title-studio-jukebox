@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
 import { transform } from 'esbuild';
 
 // --- Fuentes locales y licencias ---
-// Cada SVG lleva su fuente para conservar el aspecto al rasterizarlo en PDF.
+// Las fuentes locales se comparten entre los SVG y el exportador de PDF.
 const families = {
   'Trade Winds': 'trade-winds',
   'Permanent Marker': 'permanent-marker',

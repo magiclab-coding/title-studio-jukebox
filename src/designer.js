@@ -594,6 +594,7 @@
   function render(card, settings, helpers, selected = '') {
     const design = normalizeDesign(card.customDesign);
     const H = (300 * settings.height) / settings.width;
+    const verticalScale = H / 150;
     const fonts = new Set([card.font || 'DM Sans', card.artistFont || card.font || 'DM Sans']);
     const normalizedCard = { ...card, customDesign: design };
     let layers = '';
@@ -604,17 +605,21 @@
       const fill = roleColor(card, e.colorRole, e.fill);
       const shapeFill = e.fillEnabled ? fill : 'none';
       const stroke = e.strokeRole === 'fixed' ? e.stroke : color(card[e.strokeRole], e.stroke);
+      // Reubica las capas de texto en la nueva altura sin deformar sus glifos.
+      const isText = e.type === 'text';
+      const layerHeight = isText ? e.height * verticalScale : e.height;
       const transform =
+        (isText ? '' : 'scale(1 ' + verticalScale + ') ') +
         'translate(' +
         e.x +
         ' ' +
-        e.y +
+        (isText ? e.y * verticalScale : e.y) +
         ') rotate(' +
         e.rotation +
         ' ' +
         e.width / 2 +
         ' ' +
-        e.height / 2 +
+        layerHeight / 2 +
         ')';
       let shape = '';
       if (e.type === 'text') {
@@ -635,7 +640,7 @@
           '" x="' +
           x +
           '" y="' +
-          e.height / 2 +
+          layerHeight / 2 +
           '" dominant-baseline="' +
           e.baseline +
           '" text-anchor="' +
@@ -654,9 +659,9 @@
           const width = Math.min(e.width, m.width + 8);
           const offset = { left: 0, center: width / 2, right: width }[e.align];
           const shift = m[e.baseline] || 0;
-          const baseline = e.height / 2 + shift;
+          const baseline = layerHeight / 2 + shift;
           const top = Math.min(0, baseline - (m.ascent ?? m.px * 0.85) - 2);
-          const bottom = Math.max(e.height, baseline + (m.descent ?? m.px * 0.25) + 2);
+          const bottom = Math.max(layerHeight, baseline + (m.descent ?? m.px * 0.25) + 2);
           shape =
             '<rect data-text-background="true" x="' +
             (x - offset) +
@@ -762,7 +767,7 @@
           ? '<rect width="' +
             e.width +
             '" height="' +
-            e.height +
+            layerHeight +
             '" fill="none" stroke="#b9553b" stroke-width="1" stroke-dasharray="3 2"/>'
           : '') +
         '</g>';
@@ -783,11 +788,9 @@
       H +
       '" fill="' +
       color(card.paper, '#ffffff') +
-      '"/><g transform="scale(1 ' +
-      H / 150 +
-      ')">' +
+      '"/>' +
       layers +
-      '</g></svg>'
+      '</svg>'
     );
   }
   globalThis.StudioTemplateTools = {
@@ -947,15 +950,16 @@ globalThis.StudioComponents.TemplateDesigner = {
         return;
       }
       const { y, height } = text.getBBox();
+      const verticalScale = (2 * this.settings.height) / this.settings.width;
       const background = text.previousElementSibling;
       if (background?.hasAttribute('data-text-background')) {
         const box = background.getBBox();
         this.textBounds = {
           id: layer.id,
           x: box.x,
-          y: box.y,
+          y: box.y / verticalScale,
           width: box.width,
-          height: box.height,
+          height: box.height / verticalScale,
         };
         return;
       }
@@ -963,7 +967,13 @@ globalThis.StudioComponents.TemplateDesigner = {
       const width = text.getComputedTextLength() + 4;
       // Usa las dimensiones del texto dibujado y mantiene su anclaje al crecer.
       const offset = { left: 0, center: width / 2, right: width }[layer.align];
-      this.textBounds = { id: layer.id, x: anchor - offset, y: y - 2, width, height: height + 4 };
+      this.textBounds = {
+        id: layer.id,
+        x: anchor - offset,
+        y: (y - 2) / verticalScale,
+        width,
+        height: (height + 4) / verticalScale,
+      };
     },
     remember() {
       const next = JSON.stringify(this.model);

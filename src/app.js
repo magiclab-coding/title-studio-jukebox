@@ -375,7 +375,7 @@ function labelAvailable(style, artist) {
     }[style] || 280
   );
 }
-function labelField(card, key, settings) {
+function labelField(card, key) {
   if (card.customDesign) {
     return { truncated: StudioTemplateTools.overflow(card, key, fitLabelText) };
   }
@@ -384,8 +384,7 @@ function labelField(card, key, settings) {
   const basePx = artist
     ? (card.artistPx ?? (19 * (+card.artistSize || 100)) / 100)
     : (card.titlePx ?? (20 * (+card.size || 100)) / 100);
-  const scale = builtinTextScale(settings);
-  const px = (+basePx || 20) * scale;
+  const px = +basePx || 20;
   const available = labelAvailable(card.style, artist);
   return {
     ...fitLabelText(artist ? artistName(card) : card[key], family, px, available),
@@ -394,7 +393,6 @@ function labelField(card, key, settings) {
     available,
   };
 }
-const builtinTextScale = (settings) => Math.min(1, (300 * settings.height) / settings.width / 150);
 // Los textos de posiciones antiguas siguen siendo compatibles.
 function labelContent(record, text = {}) {
   text ||= {};
@@ -496,15 +494,15 @@ function makeCardArtwork(c, settings) {
   const titlePx = c.titlePx ?? (20 * (+c.size || 100)) / 100;
   const artistPx = c.artistPx ?? (19 * (+c.artistSize || 100)) / 100;
   // El dibujo mantiene el tamaño y solo acorta cuando los glifos exceden el ancho.
-  const textSize = (_, px) => (+px || 20) * builtinTextScale(settings);
   const tx = (text, y, px, family = font, fill = ink) => {
     const available = labelAvailable(c.style, y === 75);
-    const fitted = fitLabelText(text, family, textSize(text, px), available);
+    const size = +px || 20;
+    const fitted = fitLabelText(text, family, size, available);
     const binding = c.designBindings
       ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
     const holderText = [37, 75, 112].includes(y) && fitted.text && fill !== 'transparent';
-    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${textSize(text, px)}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
+    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
   // Las fuentes se incrustan también en el SVG: la exportación y el PDF usan el mismo dibujo.
   const fontCss = [...new Set([font, artistFont])]
@@ -514,12 +512,14 @@ function makeCardArtwork(c, settings) {
     artistFill = artistInk;
   const line = (y, weight = 1, dash = '0') =>
     `<path d="M10 ${y * sy}H290" stroke="${decorationInk}" stroke-width="${weight}" stroke-dasharray="${dash}" fill="none"/>`;
+  const sparkle = (x, y, radius) =>
+    `<path d="M0 -1Q.22 -.22 1 0Q.22 .22 0 1Q-.22 .22 -1 0Q-.22 -.22 0 -1Z" transform="translate(${x} ${y * sy}) scale(${radius})" fill="${decorationInk}"/>`;
   const centerHalf = Math.min(
     140,
     measureLabelText(
-      fitLabelText(name, artistFont, textSize(name, artistPx), labelAvailable(c.style, true)).text,
+      fitLabelText(name, artistFont, +artistPx || 20, labelAvailable(c.style, true)).text,
       artistFont,
-      textSize(name, artistPx),
+      +artistPx || 20,
     ) /
       2 +
       8,
@@ -536,10 +536,8 @@ function makeCardArtwork(c, settings) {
       art += `<path d="M0 ${75 * sy}H300" stroke="${decorationInk}" stroke-width="${c.style === 'classic-box' ? 14 : 2}"/><rect x="30" y="${57 * sy}" width="240" height="${36 * sy}" rx="${c.style === 'star-round' ? 18 : 0}" fill="${paper}" stroke="${decorationInk}" stroke-width="2.5"/>`;
       if (c.style === 'notes')
         for (const x of [8, 280])
-          art += `<text x="${x}" y="${81 * sy}" fill="${decorationInk}" font-size="23">♪</text>`;
-      if (c.style === 'star-round')
-        for (const x of [13, 287])
-          art += `<text x="${x}" y="${82 * sy}" text-anchor="middle" fill="${decorationInk}" font-size="22">✦</text>`;
+          art += `<path d="M8 0h1c0 3 6 4 5 9-1-2-3-3-5-4v9c0 5-9 7-9 3 0-3 5-5 8-4Z" transform="translate(${x} ${75 * sy - 9})" fill="${decorationInk}"/>`;
+      if (c.style === 'star-round') for (const x of [13, 287]) art += sparkle(x, 75, 9);
     }
   } else if (c.style === 'retro-stamp') {
     art = `<rect x="4" y="${10 * sy}" width="35" height="${130 * sy}" rx="9" fill="${decorationInk}" opacity=".12"/><text transform="translate(28 ${130 * sy}) rotate(-90)" fill="${decorationInk}" font-family="Oswald" font-size="22">ROCK</text><rect x="44" y="${14 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/><rect x="44" y="${94 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/>`;
@@ -562,8 +560,7 @@ function makeCardArtwork(c, settings) {
     art = `<path d="M10 ${50 * sy}H124L140 ${54 * sy}L124 ${58 * sy}H10Z M290 ${92 * sy}H176L160 ${96 * sy}L176 ${100 * sy}H290Z" fill="${decorationInk}"/>`;
   } else if (c.style === 'stars') {
     art = `<path d="M12 ${56 * sy}H288 M12 ${94 * sy}H288" stroke="${decorationInk}"/>`;
-    for (const x of [20, 40, 260, 280])
-      art += `<text x="${x}" y="${78 * sy}" text-anchor="middle" font-size="12" fill="${decorationInk}">✦</text>`;
+    for (const x of [20, 40, 260, 280]) art += sparkle(x, 75, 5);
   } else if (c.style === 'stamp') {
     art =
       line(55, 2, '5 3') +
@@ -795,6 +792,9 @@ createApp({
     );
     // --- Selección, navegación y estado temporal de la interfaz ---
     const mobileTouch = window.matchMedia?.('(max-width: 900px) and (pointer: coarse)');
+    const desktopMouse = window.matchMedia?.(
+      '(min-width: 901px) and (hover: hover) and (pointer: fine)',
+    );
     const pinchEnabled = ref(mobileTouch?.matches || false);
     const minZoom = 0.65;
     const maxZoom = computed(() => (pinchEnabled.value ? 6 : 3));
@@ -1124,7 +1124,7 @@ createApp({
       return Object.fromEntries(
         ['artist', 'artistB', 'a', 'b'].map((key) => [
           key,
-          Boolean(draft.value[key]) && labelField(draft.value, key, settings.value).truncated,
+          Boolean(draft.value[key]) && labelField(draft.value, key).truncated,
         ]),
       );
     });
@@ -1200,10 +1200,7 @@ createApp({
     const styleFonts = computed(() => StudioTemplateTools.styleFonts(styleCard.value));
     const styleTextFactors = computed(() => {
       const card = styleCard.value;
-      if (!card.customDesign) {
-        const factor = builtinTextScale(settings.value);
-        return { titlePx: factor, artistPx: factor };
-      }
+      if (!card.customDesign) return { titlePx: 1, artistPx: 1 };
       const { song, artist } = StudioTemplateTools.styleTextLayers(card);
       return { titlePx: (song?.fontSize ?? 20) / 20, artistPx: (artist?.fontSize ?? 19) / 19 };
     });
@@ -1587,7 +1584,7 @@ createApp({
       const positions = composition.value?.items.filter((item) => item.cardId === card.id) || [];
       const examples = positions.length ? positions.map(renderedCard) : [card];
       return examples.some(
-        (example) => Boolean(example[key]) && labelField(example, key, settings.value).truncated,
+        (example) => Boolean(example[key]) && labelField(example, key).truncated,
       );
     };
     function toggleVisibleDiscs(event) {
@@ -2043,6 +2040,49 @@ createApp({
     }
     // --- Pellizco de dos dedos: cambia la vista, sin cambiar las medidas del papel. ---
     const printZoom = ref(1);
+    function wheelZoom(event, surface) {
+      if (!desktopMouse?.matches || !event.deltaY || dragActive.value) return;
+      event.preventDefault();
+      const viewport = event.currentTarget;
+      const artwork = viewport.firstElementChild;
+      const scale = surface === 'composition' ? zoom : printZoom;
+      const old = scale.value;
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
+      const next = Math.max(minZoom, Math.min(maxZoom.value, old * Math.exp(-delta * 0.002)));
+      if (next === old) return;
+      const { left, top } = artwork.getBoundingClientRect();
+      const x = event.clientX - left;
+      const y = event.clientY - top;
+      scale.value = next;
+      Vue.nextTick(() => {
+        const rect = artwork.getBoundingClientRect();
+        viewport.scrollLeft += rect.left + x * (next / old) - event.clientX;
+        viewport.scrollTop += rect.top + y * (next / old) - event.clientY;
+      });
+    }
+    let pan;
+    function startPan(event) {
+      if (!desktopMouse?.matches || event.button !== 1 || event.pointerType !== 'mouse') return;
+      event.preventDefault();
+      const viewport = event.currentTarget;
+      pan = {
+        id: event.pointerId,
+        x: event.clientX + viewport.scrollLeft,
+        y: event.clientY + viewport.scrollTop,
+      };
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add('sheet-panning');
+    }
+    function movePan(event) {
+      if (pan?.id !== event.pointerId) return;
+      event.currentTarget.scrollLeft = pan.x - event.clientX;
+      event.currentTarget.scrollTop = pan.y - event.clientY;
+    }
+    function endPan(event) {
+      if (pan?.id !== event.pointerId) return;
+      pan = null;
+      event.currentTarget.classList.remove('sheet-panning');
+    }
     let pinch;
     const touchDistance = (touches) =>
       Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
@@ -2747,6 +2787,10 @@ createApp({
       startPinch,
       movePinch,
       endPinch,
+      wheelZoom,
+      startPan,
+      movePan,
+      endPan,
       printZoom,
       printMarks,
       printBleeds,

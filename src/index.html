@@ -381,118 +381,131 @@
                         </span>
                       </div>
                       <div
-                        class="composition-pages"
-                        :style="{ '--zoom': zoom, '--paper-ratio': dimensions[0] / dimensions[1] }"
+                        class="composition-viewport"
+                        @wheel="wheelZoom($event, 'composition')"
+                        @pointerdown.capture="startPan"
+                        @pointermove="movePan"
+                        @lostpointercapture="endPan"
                       >
-                        <section
-                          v-for="p in visiblePageNumbers"
-                          :data-page="p - 1"
-                          :key="p"
-                          class="composition-sheet"
-                          :style="{ ...sheetStyle, width: pageWidth + 'px' }"
-                          :aria-label="'Hoja ' + p"
+                        <div
+                          class="composition-pages"
+                          :style="{
+                            '--zoom': zoom,
+                            '--paper-ratio': dimensions[0] / dimensions[1],
+                          }"
                         >
-                          <template
-                            v-for="slot in compositionSlots.filter((i) => i.page === p - 1)"
-                            :key="slot.index"
-                            ><button
-                              v-if="!slot.item"
-                              class="empty-slot"
-                              :style="itemStyle(slot)"
-                              @click="slotClick(slot)"
-                              :aria-label="
-                                'Añadir tarjeta en hoja ' +
-                                p +
-                                ', hueco ' +
-                                ((slot.index % (printCols * printRows)) + 1)
-                              "
-                            >
-                              <svg viewBox="0 0 100 44" aria-hidden="true" focusable="false">
-                                <path
-                                  d="M41 22h18m-9-9v18"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  stroke-width="2"
-                                />
-                              </svg>
-                            </button>
-                            <article
-                              v-else
-                              class="positioned-label"
-                              :class="{
-                                selected: selectedItemId === slot.item.id,
-                                'actions-visible': actionCardId === slot.item.id,
-                                'first-column': slot.index % printCols === 0,
-                              }"
-                              :style="itemStyle(slot)"
-                              @click="slotClick(slot)"
-                              @pointerdown="dragStart($event, slot.item)"
-                              tabindex="0"
-                              role="group"
-                              :aria-label="'Tarjeta ' + slot.item.card.number"
-                              @keydown="cardKey($event, slot.item)"
-                            >
-                              <div
-                                class="positioned-svg"
-                                v-html="svg(slot.item.card, 'composition')"
-                              ></div>
-                              <div
-                                v-if="actionCardId === slot.item.id"
-                                class="card-icon-actions"
-                                role="toolbar"
-                                aria-label="Acciones de tarjeta"
-                                @click.stop
-                                @pointerdown.stop
+                          <section
+                            v-for="p in visiblePageNumbers"
+                            :data-page="p - 1"
+                            :key="p"
+                            class="composition-sheet"
+                            :style="{ ...sheetStyle, width: pageWidth + 'px' }"
+                            :aria-label="'Hoja ' + p"
+                          >
+                            <template
+                              v-for="slot in compositionSlots.filter((i) => i.page === p - 1)"
+                              :key="slot.index"
+                              ><button
+                                v-if="!slot.item"
+                                class="empty-slot"
+                                :style="itemStyle(slot)"
+                                @click="slotClick(slot)"
+                                :aria-label="
+                                  'Añadir tarjeta en hoja ' +
+                                  p +
+                                  ', hueco ' +
+                                  ((slot.index % (printCols * printRows)) + 1)
+                                "
                               >
-                                <button
-                                  @click="editCard"
-                                  aria-label="Editar tarjeta"
-                                  title="Editar"
-                                >
-                                  ✎</button
-                                ><button
-                                  @click="openStyle(false)"
-                                  aria-label="Estilo de tarjeta"
-                                  title="Estilo"
-                                >
-                                  ◈</button
-                                ><button
-                                  @click="duplicateInComposition"
-                                  aria-label="Duplicar tarjeta"
-                                  title="Duplicar"
-                                >
-                                  ⧉</button
-                                ><button
-                                  class="move-handle"
-                                  @pointerdown.stop="dragStart($event, slot.item)"
-                                  @click="beginMove"
-                                  aria-label="Mover tarjeta"
-                                  title="Mover: arrastra o toca el destino"
-                                >
-                                  ✥</button
-                                ><button
-                                  class="danger"
-                                  @click="requestDelete"
-                                  aria-label="Eliminar tarjeta de composición"
-                                  title="Eliminar"
-                                >
-                                  <svg
-                                    width="20"
-                                    height="20"
-                                    viewBox="0 0 24 24"
+                                <svg viewBox="0 0 100 44" aria-hidden="true" focusable="false">
+                                  <path
+                                    d="M41 22h18m-9-9v18"
                                     fill="none"
                                     stroke="currentColor"
                                     stroke-width="2"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    aria-hidden="true"
+                                  />
+                                </svg>
+                              </button>
+                              <article
+                                v-else
+                                class="positioned-label"
+                                :class="{
+                                  selected: selectedItemId === slot.item.id,
+                                  'actions-visible': actionCardId === slot.item.id,
+                                  'first-column': slot.index % printCols === 0,
+                                }"
+                                :style="itemStyle(slot)"
+                                @click="slotClick(slot)"
+                                @pointerdown="dragStart($event, slot.item)"
+                                tabindex="0"
+                                role="group"
+                                :aria-label="'Tarjeta ' + slot.item.card.number"
+                                @keydown="cardKey($event, slot.item)"
+                              >
+                                <div
+                                  class="positioned-svg"
+                                  v-html="svg(slot.item.card, 'composition')"
+                                ></div>
+                                <div
+                                  v-if="actionCardId === slot.item.id"
+                                  class="card-icon-actions"
+                                  role="toolbar"
+                                  aria-label="Acciones de tarjeta"
+                                  @click.stop
+                                  @pointerdown.stop
+                                >
+                                  <button
+                                    @click="editCard"
+                                    aria-label="Editar tarjeta"
+                                    title="Editar"
                                   >
-                                    <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
-                                  </svg>
-                                </button>
-                              </div></article
-                          ></template>
-                        </section>
+                                    ✎</button
+                                  ><button
+                                    @click="openStyle(false)"
+                                    aria-label="Estilo de tarjeta"
+                                    title="Estilo"
+                                  >
+                                    ◈</button
+                                  ><button
+                                    @click="duplicateInComposition"
+                                    aria-label="Duplicar tarjeta"
+                                    title="Duplicar"
+                                  >
+                                    ⧉</button
+                                  ><button
+                                    class="move-handle"
+                                    @pointerdown.stop="dragStart($event, slot.item)"
+                                    @click="beginMove"
+                                    aria-label="Mover tarjeta"
+                                    title="Mover: arrastra o toca el destino"
+                                  >
+                                    ✥</button
+                                  ><button
+                                    class="danger"
+                                    @click="requestDelete"
+                                    aria-label="Eliminar tarjeta de composición"
+                                    title="Eliminar"
+                                  >
+                                    <svg
+                                      width="20"
+                                      height="20"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      stroke-width="2"
+                                      stroke-linecap="round"
+                                      stroke-linejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <path
+                                        d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"
+                                      />
+                                    </svg>
+                                  </button>
+                                </div></article
+                            ></template>
+                          </section>
+                        </div>
                       </div>
                       <div class="sheet-navigation">
                         <button
@@ -1604,6 +1617,10 @@
                       @touchmove="movePinch"
                       @touchend="endPinch"
                       @touchcancel="endPinch"
+                      @wheel="wheelZoom($event, 'print')"
+                      @pointerdown.capture="startPan"
+                      @pointermove="movePan"
+                      @lostpointercapture="endPan"
                     >
                       <section
                         class="paper-sheet"
