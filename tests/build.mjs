@@ -38,6 +38,13 @@ vm.runInNewContext(await readFile('dist/fonts.js', 'utf8'), fontContext);
 assert.equal(Object.keys(fontContext.StudioFonts).length, 10);
 for (const css of Object.values(fontContext.StudioFonts))
   assert.match(css, /data:font\/woff2;base64,/);
+const pdfSource = await readFile('dist/pdf.js', 'utf8');
+const pdfModule = /vendor\/pdf-export-[a-f0-9]+\.js/.exec(pdfSource)?.[0];
+assert.ok(pdfModule, 'El exportador PDF se carga por separado');
+const { pdfFonts } = await import('../dist/' + pdfModule);
+assert.deepEqual(Object.keys(pdfFonts), Object.keys(fontContext.StudioFonts));
+for (const font of Object.values(pdfFonts))
+  assert.equal(Buffer.from(font, 'base64').subarray(0, 4).toString(), 'wOFF');
 for (const slug of [
   'trade-winds',
   'permanent-marker',

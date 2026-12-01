@@ -86,7 +86,7 @@ globalThis.StudioPDF = {
   },
   async create({ s, dims, pages }, makeSvg) {
     await document.fonts?.ready;
-    const { PDFDocument, drawSvg } = await import('./vendor/pdf-export.js');
+    const { PDFDocument, drawSvg, pdfFonts } = await import('./vendor/pdf-export.js');
     const pt = (mm) => (mm * 72) / 25.4;
     const pdf = new PDFDocument({ autoFirstPage: false, margin: 0, pdfVersion: '1.7' });
     pdf._root.data.ViewerPreferences = pdf.ref({ PrintScaling: 'None' });
@@ -97,17 +97,14 @@ globalThis.StudioPDF = {
       pdf.on('error', reject);
       pdf.on('end', () => resolve(new Blob(parts, { type: 'application/pdf' })));
     });
-    for (const [family, css] of Object.entries(globalThis.StudioFonts || {})) {
-      const encoded = /base64,([a-z0-9+/=]+)/i.exec(css)?.[1];
-      if (encoded)
-        pdf.registerFont(family, Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)).buffer);
-    }
+    for (const [family, encoded] of Object.entries(pdfFonts))
+      pdf.registerFont(family, Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)).buffer);
     const fontCallback = (stack) => {
       const family = stack
         .split(',')[0]
         .trim()
         .replace(/^['"]|['"]$/g, '');
-      if (globalThis.StudioFonts?.[family]) return family;
+      if (Object.hasOwn(pdfFonts, family)) return family;
       if (/georgia|times|^serif$/i.test(family)) return 'Playfair Display';
       if (/courier|monospace/i.test(family)) return 'Courier Prime';
       return 'DM Sans';

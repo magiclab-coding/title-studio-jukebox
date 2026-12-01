@@ -18,7 +18,7 @@ for (const [source, target] of [
 // El icono se publica sin alterar la imagen original.
 for (const file of ['favicon.png', 'favicon.ico']) await copyFile('src/' + file, 'dist/' + file);
 
-await import('./scripts/build-fonts.mjs');
+const { pdfFonts } = await import('./scripts/build-fonts.mjs');
 for (const name of ['pdfkit', 'svg-to-pdfkit'])
   await copyFile('node_modules/' + name + '/LICENSE', 'dist/licenses/' + name + '.txt');
 
@@ -27,7 +27,10 @@ const [{ contents: pdfExporter }] = (
   await build({
     stdin: {
       contents:
-        "export {default as PDFDocument} from 'pdfkit/js/pdfkit.standalone.js'; export {default as drawSvg} from 'svg-to-pdfkit';",
+        "export {default as PDFDocument} from 'pdfkit/js/pdfkit.standalone.js'; export {default as drawSvg} from 'svg-to-pdfkit';" +
+        'export const pdfFonts = ' +
+        JSON.stringify(pdfFonts) +
+        ';',
       resolveDir: process.cwd(),
     },
     bundle: true,
