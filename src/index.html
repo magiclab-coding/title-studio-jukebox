@@ -376,6 +376,9 @@
                             ? 'Toca un hueco o una tarjeta de destino'
                             : 'Toca un hueco para insertar · Toca una tarjeta para ver sus acciones'
                         }}
+                        <span v-if="usesHolderMask" class="holder-warning-note">
+                          · En rojo, el texto que tapará el portatarjetas
+                        </span>
                       </div>
                       <div
                         class="composition-pages"
@@ -804,11 +807,12 @@
                           :sample="styleCard.a"
                         ></font-picker
                         ><label
-                          >Tamaño<input
+                          >Tamaño · px<input
                             type="number"
-                            min="6"
-                            max="48"
-                            v-model.number="styleCard.titlePx"
+                            min="1"
+                            step="any"
+                            :value="styleTextSizes.titlePx"
+                            @change="setStyleTextSize('titlePx', $event.target.value)"
                             aria-label="Tamaño canciones" /></label
                         ><color-picker
                           :paper="styleCard.paper"
@@ -829,11 +833,12 @@
                           inherit
                         ></font-picker
                         ><label
-                          >Tamaño<input
+                          >Tamaño · px<input
                             type="number"
-                            min="6"
-                            max="48"
-                            v-model.number="styleCard.artistPx"
+                            min="1"
+                            step="any"
+                            :value="styleTextSizes.artistPx"
+                            @change="setStyleTextSize('artistPx', $event.target.value)"
                             aria-label="Tamaño artista" /></label
                         ><color-picker
                           :paper="styleCard.paper"

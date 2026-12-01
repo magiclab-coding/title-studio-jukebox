@@ -384,7 +384,7 @@ function labelField(card, key, settings) {
   const basePx = artist
     ? (card.artistPx ?? (19 * (+card.artistSize || 100)) / 100)
     : (card.titlePx ?? (20 * (+card.size || 100)) / 100);
-  const scale = Math.min(1, (300 * settings.height) / settings.width / 150);
+  const scale = builtinTextScale(settings);
   const px = (+basePx || 20) * scale;
   const available = labelAvailable(card.style, artist);
   return {
@@ -394,6 +394,7 @@ function labelField(card, key, settings) {
     available,
   };
 }
+const builtinTextScale = (settings) => Math.min(1, (300 * settings.height) / settings.width / 150);
 // Los textos de posiciones antiguas siguen siendo compatibles.
 function labelContent(record, text = {}) {
   text ||= {};
@@ -453,17 +454,26 @@ function makeSvg(card, settings, holderView) {
   const svg = makeCardArtwork(card, settings);
   if (!holderView || !holderMaskActive(settings)) return svg;
   const transform = `scale(${300 / 591.54} ${(300 * settings.height) / settings.width / 185.87})`;
-  if (holderView === 'composition') {
-    const outside = `<path data-holder-shade="" d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}" fill="white" fill-opacity="0.84" fill-rule="evenodd"/>`;
-    return svg.slice(0, -6) + outside + '</svg>';
-  }
   const id = 'holder-window-' + ++holderClipId;
   const start = svg.indexOf('>') + 1;
+  const artwork = svg.slice(start, -6);
+  if (holderView === 'composition') {
+    const outside = `d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}"`;
+    const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
+      tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
+    );
+    return (
+      svg.slice(0, -6) +
+      `<path data-holder-shade="" ${outside} fill="white" fill-opacity="0.84" fill-rule="evenodd"/>` +
+      `<defs><clipPath id="${id}"><path ${outside} clip-rule="evenodd"/></clipPath></defs>` +
+      `<g class="holder-warning" visibility="hidden" clip-path="url(#${id})" aria-hidden="true">${warning}</g></svg>`
+    );
+  }
   return (
     svg.slice(0, start) +
     `<defs><clipPath id="${id}"><path d="${rockOlaOpening}" transform="${transform}"/></clipPath></defs>` +
     `<g data-holder-print="" clip-path="url(#${id})">` +
-    svg.slice(start, -6) +
+    artwork +
     '</g></svg>'
   );
 }
@@ -486,14 +496,15 @@ function makeCardArtwork(c, settings) {
   const titlePx = c.titlePx ?? (20 * (+c.size || 100)) / 100;
   const artistPx = c.artistPx ?? (19 * (+c.artistSize || 100)) / 100;
   // El dibujo mantiene el tamaño y solo acorta cuando los glifos exceden el ancho.
-  const textSize = (_, px) => (+px || 20) * Math.min(1, sy);
+  const textSize = (_, px) => (+px || 20) * builtinTextScale(settings);
   const tx = (text, y, px, family = font, fill = ink) => {
     const available = labelAvailable(c.style, y === 75);
     const fitted = fitLabelText(text, family, textSize(text, px), available);
     const binding = c.designBindings
       ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
-    return `<text ${binding}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${textSize(text, px)}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
+    const holderText = [37, 75, 112].includes(y) && fitted.text && fill !== 'transparent';
+    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${textSize(text, px)}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
   // Las fuentes se incrustan también en el SVG: la exportación y el PDF usan el mismo dibujo.
   const fontCss = [...new Set([font, artistFont])]
@@ -1187,6 +1198,29 @@ createApp({
             : current.value,
     );
     const styleFonts = computed(() => StudioTemplateTools.styleFonts(styleCard.value));
+    const styleTextFactors = computed(() => {
+      const card = styleCard.value;
+      if (!card.customDesign) {
+        const factor = builtinTextScale(settings.value);
+        return { titlePx: factor, artistPx: factor };
+      }
+      const { song, artist } = StudioTemplateTools.styleTextLayers(card);
+      return { titlePx: (song?.fontSize ?? 20) / 20, artistPx: (artist?.fontSize ?? 19) / 19 };
+    });
+    const styleTextSizes = computed(() => {
+      const card = styleCard.value;
+      const factors = styleTextFactors.value;
+      return {
+        titlePx: +((card.titlePx ?? 20) * factors.titlePx).toFixed(2),
+        artistPx: +((card.artistPx ?? 19) * factors.artistPx).toFixed(2),
+      };
+    });
+    function setStyleTextSize(key, value) {
+      const size = Number(value);
+      if (!Number.isFinite(size) || size <= 0) return;
+      const base = size / styleTextFactors.value[key];
+      styleCard.value[key] = Math.min(48, Math.max(6, base));
+    }
     function openStyle(onDraft = false, panel = 'edit') {
       defaultStyleId.value = '';
       stylePanel.value = panel;
@@ -2680,6 +2714,8 @@ createApp({
       inkBackdrop,
       setStyleFont,
       styleFonts,
+      styleTextSizes,
+      setStyleTextSize,
       styleCard,
       useTemplate,
       actionCardId,

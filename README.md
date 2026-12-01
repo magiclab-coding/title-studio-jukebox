@@ -20,9 +20,14 @@ como referencia hasta comprobar el encaje en su portatarjetas. Para cambiar
 el ancho y el alto manualmente, elige **Medidas personalizadas**.
 
 **Máscara del portatarjetas** atenúa lo que queda fuera de su abertura en
-Composición y lo oculta en la vista previa y el PDF. El recorte de la tarjeta
+Composición y marca en rojo los fragmentos ocultos de títulos y artistas.
+La vista previa de impresión y el PDF ocultan esa zona. El recorte de la tarjeta
 sigue siendo rectangular. Con la máscara activa, se suspende la extensión de
 fondo. En **Impresión** se ajustan las medidas del papel personalizado.
+
+El tamaño de fuente se muestra en las mismas unidades del diseño en el editor
+de capas y en **Estilo del diseño**. El control de canciones toma como referencia
+la primera capa de título visible si las dos caras usan tamaños diferentes.
 
 ## Desarrollo local
 

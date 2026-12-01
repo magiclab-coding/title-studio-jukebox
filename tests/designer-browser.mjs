@@ -331,11 +331,18 @@ try {
         while (await previousSheet.isEnabled()) await previousSheet.click();
         await page.getByLabel('Zoom de composición').selectOption('1.5');
         const shaded = page.locator('.positioned-svg:has([data-holder-shade])').first();
+        const warning = shaded.locator('.holder-warning [data-holder-text]').first();
+        assert.equal(await warning.getAttribute('fill'), '#a32135');
+        assert.match(
+          await warning.locator('..').getAttribute('clip-path'),
+          /^url\(#holder-window-/,
+        );
         await shaded.screenshot({ path: `.test-artifacts/rockola-composicion-${width}.png` });
         await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
         assert.equal(await page.getByLabel('Ancho · mm', { exact: true }).count(), 0);
         assert.equal(await page.getByLabel('Alto · mm', { exact: true }).count(), 0);
         const clipped = page.locator('.print-preview-card:has([data-holder-print])').first();
+        assert.equal(await clipped.locator('.holder-warning').count(), 0);
         await clipped.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
         assert.deepEqual(
           await clipped.evaluate(async (card) => {
@@ -1245,6 +1252,11 @@ try {
       const linkedBackground = styleModal.locator('.custom-style-preview [data-text-background]');
       assert.equal(await linkedBackground.getAttribute('fill'), '#008000');
       const previewText = styleModal.locator('.custom-style-preview svg text');
+      const songSize = styleModal.getByLabel('Tamaño canciones', { exact: true });
+      assert.equal(
+        Number(await songSize.inputValue()),
+        Number(Number(await previewText.first().getAttribute('font-size')).toFixed(2)),
+      );
       if (width === 360) {
         // La canción A tiene una fuente propia en su capa, asignada en el editor.
         assert.equal(await previewText.first().getAttribute('font-family'), 'Courier Prime');

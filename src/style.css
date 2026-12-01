@@ -1486,6 +1486,9 @@ textarea {
 .print-preview-card svg {
   overflow: hidden;
 }
+.holder-warning-note {
+  color: #a32135;
+}
 .print-sheet-viewport {
   overflow: auto;
 }
