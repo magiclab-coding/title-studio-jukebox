@@ -120,6 +120,22 @@ for (const job of [compositionJob, collectionJob]) {
 }
 assert.equal(context.StudioPDF.marks(collectionJob.s, collectionJob.dims, []).length, 0);
 const printGeometry = context.StudioPDF;
+const adjoining = [
+  { x: 20, y: 10 },
+  { x: 96, y: 10 },
+  { x: 20, y: 48 },
+  { x: 96, y: 48 },
+];
+const cross = (cards, gap) =>
+  Array.from(printGeometry.marks({ width: 76, height: 38, gap }, [210, 297], cards))
+    .filter(([x, y, x2, y2]) => x >= 90 && x2 <= 100 && y >= 45 && y2 <= 51)
+    .map((mark) => Array.from(mark));
+assert.deepEqual(cross(adjoining, 0), [
+  [94.75, 48, 97.25, 48],
+  [96, 46.75, 96, 49.25],
+]);
+assert.deepEqual(cross(adjoining.slice(0, 3), 0), []);
+assert.deepEqual(cross(adjoining, 1), []);
 for (const gap of [0, 3, 4, 8]) {
   const settings = { width: 76, height: 38, gap, bleed: true };
   const dims = [210, 297];

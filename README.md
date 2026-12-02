@@ -19,15 +19,20 @@ aplica 80,2 × 25,2 mm. Los otros perfiles Rock-Ola usan las mismas medidas
 como referencia hasta comprobar el encaje en su portatarjetas. Para cambiar
 el ancho y el alto manualmente, elige **Medidas personalizadas**.
 
-**Máscara del portatarjetas** dibuja la abertura en naranja y atenúa el exterior
-en **Composición**. Un punto rojo en la esquina inferior izquierda señala
-títulos o artistas que quedarían ocultos. La vista previa de impresión y el
-PDF conservan la tarjeta rectangular completa. En **Impresión** se ajustan las
-medidas del papel personalizado.
+**Composición** marca el borde real de la tarjeta en gris. La **Máscara del
+portatarjetas** dibuja la abertura en naranja fino y atenúa el exterior. Un punto
+rojo en la esquina inferior izquierda señala títulos o artistas que quedarían
+ocultos. En **Impresión**, la abertura naranja es una guía exclusiva de la vista
+previa. Con separación de 0 mm y marcas de corte activadas, las crucetas
+aparecen en las uniones de cuatro tarjetas y se incluyen en el PDF.
 
 En pantallas grandes, usa la rueda del ratón para ampliar o reducir la hoja y
 arrastra con el botón central para desplazarla en **Composición** e **Impresión**.
 En móvil, puedes cambiar el zoom con dos dedos.
+
+El editor de capas muestra X, Y, ancho y alto en milímetros según las medidas
+de la tarjeta. El marco marca la caja completa de la capa. Con el lienzo
+enfocado, las flechas mueven la capa 1 mm y Mayús con flechas la mueve 10 mm.
 
 El editor de capas muestra los tamaños de la plantilla. **Estilo del diseño**
 muestra los tamaños aplicados e indica si proceden de la plantilla o de un
