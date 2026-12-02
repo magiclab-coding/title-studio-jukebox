@@ -566,6 +566,44 @@ try {
           .click();
         await drawing.waitFor({ state: 'detached' });
         const ribbon = page.getByRole('button', { name: 'Valores de plantilla Ribbon No. 45' });
+        const editableRibbon = await page.evaluate(() => {
+          const tools = globalThis.StudioTemplateTools;
+          const template = tools.fromBuiltinSvg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150"><path d="M6 58L20 75L6 92H294L280 75L294 58Z" fill="#004400"/><text data-disc-field="artist" data-disc-width="290" x="150" y="75" text-anchor="middle" fill="#ffffff" font-size="19">Artista</text></svg>',
+            { paper: '#ffffff', graphicsInk: '#004400', artistInk: 'auto' },
+          );
+          const card = { ...template, customDesign: template.design, artist: 'Artista' };
+          const artist = template.design.elements.find((layer) => layer.field === 'artist');
+          const draw = (background, ink) => {
+            card.graphicsInk = background;
+            card.artistInk = ink;
+            const svg = tools.render(
+              card,
+              { width: 76, height: 38 },
+              {
+                fit: (text) => ({ text, width: 50 }),
+              },
+            );
+            const text = new DOMParser()
+              .parseFromString(svg, 'image/svg+xml')
+              .querySelector('text');
+            return [tools.textBackdrop(artist, card), text.getAttribute('fill')];
+          };
+          return [
+            draw('#ff8000', 'auto'),
+            draw('#ed649e', 'auto'),
+            draw('#f9c1d8', 'auto'),
+            draw('#ffff00', 'auto'),
+            draw('#ff8000', '#123456'),
+          ];
+        });
+        assert.deepEqual(editableRibbon, [
+          ['#ff8000', '#ffffff'],
+          ['#ed649e', '#ffffff'],
+          ['#f9c1d8', '#000000'],
+          ['#ffff00', '#0000ff'],
+          ['#ff8000', '#123456'],
+        ]);
         await ribbon.click();
         const chooseColor = async (label, choice) => {
           await styleModal.getByRole('button', { name: label, exact: true }).click();

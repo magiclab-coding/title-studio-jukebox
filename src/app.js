@@ -410,12 +410,8 @@ const inverseArtist = (style) => ['ribbon', 'chevron', 'inverse'].includes(style
 function inkBackdrop(card, key) {
   const paper = cardPaint(card.paper, '#ffffff');
   if (card.customDesign) {
-    const text = card.customDesign.elements.find(
-      (layer) =>
-        layer.type === 'text' &&
-        layer.visible !== false &&
-        (key === 'artistInk' ? layer.field.startsWith('artist') : ['a', 'b'].includes(layer.field)),
-    );
+    const { song, artist } = StudioTemplateTools.styleTextLayers(card);
+    const text = key === 'artistInk' ? artist : song;
     return text ? StudioTemplateTools.textBackdrop(text, card) : paper;
   }
   if (key === 'artistInk') {
