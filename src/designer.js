@@ -562,7 +562,10 @@
     const text = card.customDesign?.elements.filter(
       (e) => e.type === 'text' && e.visible !== false,
     );
-    return { song: text?.find(isSong), artist: text?.find(isArtist) };
+    return {
+      song: text?.find((layer) => layer.field === 'a') ?? text?.find(isSong),
+      artist: text?.find(isArtist),
+    };
   }
   function styleFonts(card) {
     const { song, artist } = styleTextLayers(card);

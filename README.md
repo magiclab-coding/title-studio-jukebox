@@ -19,19 +19,21 @@ aplica 80,2 × 25,2 mm. Los otros perfiles Rock-Ola usan las mismas medidas
 como referencia hasta comprobar el encaje en su portatarjetas. Para cambiar
 el ancho y el alto manualmente, elige **Medidas personalizadas**.
 
-**Máscara del portatarjetas** atenúa lo que queda fuera de su abertura en
-Composición y marca en rojo los fragmentos ocultos de títulos y artistas.
-La vista previa de impresión y el PDF ocultan esa zona. El recorte de la tarjeta
-sigue siendo rectangular. Con la máscara activa, se suspende la extensión de
-fondo. En **Impresión** se ajustan las medidas del papel personalizado.
+**Máscara del portatarjetas** dibuja la abertura en naranja y atenúa el exterior
+en **Composición**. Un punto rojo en la esquina inferior izquierda señala
+títulos o artistas que quedarían ocultos. La vista previa de impresión y el
+PDF conservan la tarjeta rectangular completa. En **Impresión** se ajustan las
+medidas del papel personalizado.
 
 En pantallas grandes, usa la rueda del ratón para ampliar o reducir la hoja y
 arrastra con el botón central para desplazarla en **Composición** e **Impresión**.
 En móvil, puedes cambiar el zoom con dos dedos.
 
-El tamaño de fuente se muestra en las mismas unidades del diseño en el editor
-de capas y en **Estilo del diseño**. El control de canciones toma como referencia
-la primera capa de título visible si las dos caras usan tamaños diferentes.
+El editor de capas muestra los tamaños de la plantilla. **Estilo del diseño**
+muestra los tamaños aplicados e indica si proceden de la plantilla o de un
+ajuste. El botón de cada cuadro restaura el valor de la plantilla. Cuando las
+caras A y B tienen tamaños distintos, el cuadro toma la cara A como referencia
+y muestra ambos tamaños debajo.
 
 ## Desarrollo local
 
