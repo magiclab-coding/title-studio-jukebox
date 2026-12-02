@@ -1,3 +1,9 @@
+# 7.35.0
+
+- Composición muestra la abertura del portatarjetas con un trazo naranja y avisa con un punto rojo cuando oculta títulos o artistas.
+- Impresión y PDF conservan la tarjeta entera, con las opciones de sangrado y corte.
+- Los tamaños de fuente indican si son de plantilla o personalizados, se pueden restaurar por separado y ocupan menos espacio en móvil.
+
 # 7.34.0
 
 - Ajustes del proyecto incorpora perfiles Rock-Ola de 80,2 × 25,2 mm y una máscara opcional del portatarjetas.
