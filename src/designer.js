@@ -521,31 +521,85 @@
   const isArtist = (e) => e.field.startsWith('artist');
   const roleColor = (card, role, ownColor) =>
     role === 'fixed' ? ownColor : color(card[role], ownColor);
+  const graphicRole = (panel, fill) =>
+    Object.keys(panel.palette || {}).find(
+      (key) => panel.palette[key].toLowerCase() === fill.toLowerCase(),
+    );
+  const backdropPaths = new Map();
+  let backdropContext;
+  function pathBackdrop(panel, card, x, top, bottom) {
+    if (typeof Path2D !== 'function') return;
+    if (!backdropPaths.has(panel.svg)) {
+      const svg = new DOMParser().parseFromString(panel.svg, 'image/svg+xml').documentElement;
+      const path = svg.firstElementChild;
+      const viewBox = svg.getAttribute('viewBox')?.trim().split(/[ ,]+/).map(Number);
+      const fill = path?.getAttribute('fill');
+      // Las bandas editables se guardan como un trazado simple dentro de una capa SVG.
+      const data =
+        path?.localName === 'path' &&
+        svg.children.length === 1 &&
+        !path.hasAttribute('transform') &&
+        viewBox?.length === 4 &&
+        viewBox.every(Number.isFinite) &&
+        viewBox[2] > 0 &&
+        viewBox[3] > 0 &&
+        StudioColorTools.valid(fill)
+          ? {
+              path: new Path2D(path.getAttribute('d') || ''),
+              viewBox,
+              fill,
+              rule: path.getAttribute('fill-rule') === 'evenodd' ? 'evenodd' : 'nonzero',
+            }
+          : null;
+      if (backdropPaths.size >= 80) backdropPaths.clear();
+      backdropPaths.set(panel.svg, data);
+    }
+    const data = backdropPaths.get(panel.svg);
+    if (!data) return;
+    backdropContext ||= document.createElement('canvas').getContext('2d');
+    if (!backdropContext) return;
+    const [left, y, width, height] = data.viewBox;
+    const scale = Math.min(panel.width / width, panel.height / height);
+    const viewX = left + (x - panel.x - (panel.width - width * scale) / 2) / scale;
+    const viewY = (value) => y + (value - panel.y - (panel.height - height * scale) / 2) / scale;
+    if (
+      [top, bottom].every((value) =>
+        backdropContext.isPointInPath(data.path, viewX, viewY(value), data.rule),
+      )
+    ) {
+      const role = graphicRole(panel, data.fill);
+      return role ? color(card[role], data.fill) : data.fill;
+    }
+  }
   function textBackdrop(layer, card) {
     const paper = color(card.paper, '#ffffff');
     const background = roleColor(card, layer.backgroundRole, layer.background);
     if (StudioColorTools.valid(background)) return background;
-    // Una cartela rectangular situada debajo puede ser el fondo de toda la capa.
+    // La caja editable puede ser más ancha que la tinta o la banda que pasa bajo ella.
+    const x = layer.x + layer.width / 2;
+    const center = layer.y + layer.height / 2;
+    const half = Math.min(layer.height / 2, (layer.fontSize * textScale(layer, card)) / 4);
+    const top = center - half;
+    const bottom = center + half;
     let backdrop = paper;
     for (const panel of card.customDesign.elements) {
       if (panel.id === layer.id) break;
+      if (panel.visible === false || panel.rotation || layer.rotation) continue;
       if (
-        panel.type === 'rect' &&
-        panel.visible !== false &&
-        panel.fillEnabled !== false &&
-        !panel.rotation &&
-        !panel.radius &&
-        !layer.rotation &&
-        panel.x <= layer.x &&
-        panel.y <= layer.y &&
-        panel.x + panel.width >= layer.x + layer.width &&
-        panel.y + panel.height >= layer.y + layer.height
+        panel.x > x ||
+        panel.x + panel.width < x ||
+        panel.y > top ||
+        panel.y + panel.height < bottom
       )
-        backdrop = StudioColorTools.blend(
-          roleColor(card, panel.colorRole, panel.fill),
-          backdrop,
-          panel.opacity ?? 1,
-        );
+        continue;
+      const fill =
+        panel.type === 'rect' && panel.fillEnabled !== false
+          ? roleColor(card, panel.colorRole, panel.fill)
+          : panel.type === 'svg'
+            ? pathBackdrop(panel, card, x, top, bottom)
+            : null;
+      if (StudioColorTools.valid(fill))
+        backdrop = StudioColorTools.blend(fill, backdrop, panel.opacity ?? 1);
     }
     return backdrop;
   }
@@ -562,7 +616,10 @@
     const text = card.customDesign?.elements.filter(
       (e) => e.type === 'text' && e.visible !== false,
     );
-    return { song: text?.find(isSong), artist: text?.find(isArtist) };
+    return {
+      song: text?.find((layer) => layer.field === 'a') ?? text?.find(isSong),
+      artist: text?.find(isArtist),
+    };
   }
   function styleFonts(card) {
     const { song, artist } = styleTextLayers(card);
@@ -726,9 +783,7 @@
           resource = resource.replace(
             /\b(fill|stroke|stop-color)="(#[0-9a-f]{6})"/gi,
             (match, attr, original) => {
-              const role = Object.keys(e.palette).find(
-                (key) => e.palette[key].toLowerCase() === original.toLowerCase(),
-              );
+              const role = graphicRole(e, original);
               return role ? attr + '="' + color(card[role], original) + '"' : match;
             },
           );

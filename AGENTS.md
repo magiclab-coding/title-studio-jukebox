@@ -16,7 +16,7 @@ This GitHub repository is the source of truth. Publish only through the agreed b
 
 ## Plan and confirmation
 
-Before changing this project, analyze the request, summarize a concrete plan and ask the user to confirm it. Wait for explicit confirmation before making changes. Read-only investigation may be used to prepare the plan. Once confirmed, carry out the agreed plan without asking again unless its scope changes materially. Publish only when explicitly requested.
+Before starting each request, present a concrete plan and wait for explicit user confirmation. Until then, limit work to read-only investigation. This applies before changing issues, creating branches, editing files, or publishing. Once confirmed, carry out the agreed plan without asking again unless its scope changes materially or visual approval is required below. Publish only when explicitly requested.
 
 ## Human-readable source
 

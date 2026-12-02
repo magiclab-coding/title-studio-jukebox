@@ -85,10 +85,10 @@ test('la tinta automática persiste y contrasta con el papel, la cartela y el fo
   title.fill = 'auto';
   const panel = {
     ...tools.element('rect'),
-    x: title.x,
-    y: title.y,
-    width: title.width,
-    height: title.height,
+    x: title.x + 5,
+    y: title.y + 2,
+    width: title.width - 10,
+    height: title.height - 4,
     colorRole: 'fixed',
     fill: '#8000ff',
   };

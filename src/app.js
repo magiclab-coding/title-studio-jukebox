@@ -410,12 +410,8 @@ const inverseArtist = (style) => ['ribbon', 'chevron', 'inverse'].includes(style
 function inkBackdrop(card, key) {
   const paper = cardPaint(card.paper, '#ffffff');
   if (card.customDesign) {
-    const text = card.customDesign.elements.find(
-      (layer) =>
-        layer.type === 'text' &&
-        layer.visible !== false &&
-        (key === 'artistInk' ? layer.field.startsWith('artist') : ['a', 'b'].includes(layer.field)),
-    );
+    const { song, artist } = StudioTemplateTools.styleTextLayers(card);
+    const text = key === 'artistInk' ? artist : song;
     return text ? StudioTemplateTools.textBackdrop(text, card) : paper;
   }
   if (key === 'artistInk') {
@@ -450,30 +446,57 @@ function holderMaskActive(settings) {
 let holderClipId = 0;
 function makeSvg(card, settings, holderView) {
   const svg = makeCardArtwork(card, settings);
-  if (!holderView || !holderMaskActive(settings)) return svg;
+  if (holderView !== 'composition' || !holderMaskActive(settings)) return svg;
   const transform = `scale(${300 / 591.54} ${(300 * settings.height) / settings.width / 185.87})`;
   const id = 'holder-window-' + ++holderClipId;
   const start = svg.indexOf('>') + 1;
   const artwork = svg.slice(start, -6);
-  if (holderView === 'composition') {
-    const outside = `d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}"`;
-    const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
-      tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
-    );
-    return (
-      svg.slice(0, -6) +
-      `<path data-holder-shade="" ${outside} fill="white" fill-opacity="0.84" fill-rule="evenodd"/>` +
-      `<defs><clipPath id="${id}"><path ${outside} clip-rule="evenodd"/></clipPath></defs>` +
-      `<g class="holder-warning" visibility="hidden" clip-path="url(#${id})" aria-hidden="true">${warning}</g></svg>`
-    );
-  }
-  return (
-    svg.slice(0, start) +
-    `<defs><clipPath id="${id}"><path d="${rockOlaOpening}" transform="${transform}"/></clipPath></defs>` +
-    `<g data-holder-print="" clip-path="url(#${id})">` +
-    artwork +
-    '</g></svg>'
+  const outside = `d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}"`;
+  const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
+    tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
   );
+  const bottom = (300 * settings.height) / settings.width;
+  return (
+    svg.slice(0, -6) +
+    `<path data-holder-shade="" ${outside} fill="white" fill-opacity="0.84" fill-rule="evenodd"/>` +
+    `<defs><clipPath id="${id}"><path ${outside} clip-rule="evenodd"/></clipPath></defs>` +
+    `<g class="holder-warning" visibility="hidden" clip-path="url(#${id})" aria-hidden="true">${warning}</g>` +
+    `<path data-holder-outline="" d="${rockOlaOpening}" transform="${transform}" fill="none" stroke="#dc7a24" stroke-width="2.6" vector-effect="non-scaling-stroke" aria-hidden="true"/>` +
+    `<g data-holder-alert="" visibility="hidden" role="img" aria-label="Texto oculto por el portatarjetas"><title>Texto oculto por el portatarjetas</title><circle cx="9" cy="${bottom - 9}" r="5.5" fill="#c52232" stroke="white" stroke-width="1.5"/></g></svg>`
+  );
+}
+function updateHolderAlert(element) {
+  const opening = element.querySelector('[data-holder-outline]');
+  if (!opening) return;
+  const toOpening = opening.getCTM()?.inverse();
+  if (!toOpening) return;
+  const obscured = [...element.querySelectorAll('text[data-holder-text]')].some((text) => {
+    if (text.closest('.holder-warning')) return false;
+    const matrix = text.getCTM();
+    if (!matrix) return false;
+    const transform = toOpening.multiply(matrix);
+    // La abertura es convexa. Los rectángulos de cada carácter evitan medir los huecos del texto.
+    for (let i = 0; i < text.getNumberOfChars(); i++) {
+      const { x, y, width, height } = text.getExtentOfChar(i);
+      if (!width || !height) continue;
+      if (
+        [
+          [x, y],
+          [x + width, y],
+          [x, y + height],
+          [x + width, y + height],
+        ].some(
+          ([left, top]) =>
+            !opening.isPointInFill(new DOMPoint(left, top).matrixTransform(transform)),
+        )
+      )
+        return true;
+    }
+    return false;
+  });
+  element
+    .querySelector('[data-holder-alert]')
+    .setAttribute('visibility', obscured ? 'visible' : 'hidden');
 }
 function makeCardArtwork(c, settings) {
   if (c.customDesign) return StudioTemplateTools.render(c, settings, { fit: fitLabelText });
@@ -638,6 +661,9 @@ function templatePreview(t, card, settings, sampleMeta = false) {
 }
 
 createApp({
+  directives: {
+    'holder-alert': { mounted: updateHolderAlert, updated: updateHolderAlert },
+  },
   provide() {
     return {
       studioPalette: {
@@ -1212,12 +1238,44 @@ createApp({
         artistPx: +((card.artistPx ?? 19) * factors.artistPx).toFixed(2),
       };
     });
+    const styleTextDefaults = computed(() => {
+      const id = styleCard.value.style;
+      const template = catalogTemplates.value.find((entry) => entry.id === id);
+      return {
+        titlePx: template?.titlePx ?? 20,
+        artistPx: template?.artistPx ?? 19,
+      };
+    });
+    const styleTextCustomized = (key) =>
+      Math.abs(
+        (styleCard.value[key] ?? styleTextDefaults.value[key]) - styleTextDefaults.value[key],
+      ) > 0.0001;
+    const sideBSizes = computed(() => {
+      const card = styleCard.value;
+      const sideB = card.customDesign?.elements.find(
+        (layer) => layer.type === 'text' && layer.visible !== false && layer.field === 'b',
+      );
+      if (!sideB) return null;
+      const size = +(sideB.fontSize * StudioTemplateTools.textScale(sideB, card)).toFixed(2);
+      return size === styleTextSizes.value.titlePx ? null : size;
+    });
+    function resetStyleTextSize(key) {
+      styleCard.value[key] = styleTextDefaults.value[key];
+    }
     function setStyleTextSize(key, value) {
       const size = Number(value);
       if (!Number.isFinite(size) || size <= 0) return;
       const base = size / styleTextFactors.value[key];
       styleCard.value[key] = Math.min(48, Math.max(6, base));
     }
+    const songSizeInput = computed({
+      get: () => styleTextSizes.value.titlePx,
+      set: (value) => setStyleTextSize('titlePx', value),
+    });
+    const artistSizeInput = computed({
+      get: () => styleTextSizes.value.artistPx,
+      set: (value) => setStyleTextSize('artistPx', value),
+    });
     function openStyle(onDraft = false, panel = 'edit') {
       defaultStyleId.value = '';
       stylePanel.value = panel;
@@ -1273,7 +1331,8 @@ createApp({
         artistFontOverride: false,
         artistInk: t.artistInk || '#202020',
         graphicsInk: t.graphicsInk,
-        ...(t.design ? { titlePx: t.titlePx ?? 20, artistPx: t.artistPx ?? 19 } : {}),
+        titlePx: t.titlePx ?? 20,
+        artistPx: t.artistPx ?? 19,
         // Los predeterminados personalizados se copian a esta posición.
         ...(settings.value.templateDefaults?.[t.id] || {}),
         customDesign: t.design ? StudioTemplateTools.clone(t.design) : null,
@@ -1289,6 +1348,8 @@ createApp({
         artistFont: t.artistFont || '',
         fontOverride: false,
         artistFontOverride: false,
+        titlePx: t.titlePx ?? 20,
+        artistPx: t.artistPx ?? 19,
         ...(settings.value.templateDefaults?.[t.id] || {}),
         customDesign: t.design ? StudioTemplateTools.clone(t.design) : null,
       });
@@ -2493,7 +2554,6 @@ createApp({
       const s = JSON.parse(JSON.stringify(settings.value)),
         dims = [...dimensions.value],
         per = capacity.value;
-      if (holderMaskActive(s)) s.bleed = false;
       const pages = Array.from({ length: pageCount.value }, (_, i) =>
         printSource.value === 'composition'
           ? placedItems.value.filter((x) => x.page === i)
@@ -2519,9 +2579,7 @@ createApp({
       pdfBusy.value = true;
       try {
         const job = printJob();
-        const bytes = await StudioPDF.create(job, (card, settings) =>
-          makeSvg(card, settings, 'print'),
-        );
+        const bytes = await StudioPDF.create(job, makeCardArtwork);
         download(
           'title-studio-' + job.s.paper + '-' + job.s.orientation + '-1a1.pdf',
           bytes,
@@ -2558,18 +2616,10 @@ createApp({
     );
     const printMarks = computed(() => {
       const s = settings.value;
-      return s.guides
-        ? StudioPDF.marks(
-            usesHolderMask.value ? { ...s, bleed: false } : s,
-            dimensions.value,
-            previewPageItems.value,
-          )
-        : [];
+      return s.guides ? StudioPDF.marks(s, dimensions.value, previewPageItems.value) : [];
     });
     const printBleeds = computed(() =>
-      usesHolderMask.value
-        ? []
-        : StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
+      StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
     );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
@@ -2608,8 +2658,13 @@ createApp({
       designerSession = ref(0);
     function openTemplateDesigner(template = null) {
       try {
+        const base = template && {
+          ...template,
+          ...(settings.value.templateDefaults?.[template.id] || {}),
+          titlePx: template.titlePx ?? 20,
+          artistPx: template.artistPx ?? 19,
+        };
         if (template && !template.design) {
-          const base = { ...template, ...(settings.value.templateDefaults?.[template.id] || {}) };
           const sample = normalize({
             ...base,
             style: template.id,
@@ -2639,12 +2694,7 @@ createApp({
             },
           );
         } else {
-          designerInitial.value = template
-            ? StudioTemplateTools.clone({
-                ...template,
-                ...(settings.value.templateDefaults?.[template.id] || {}),
-              })
-            : null;
+          designerInitial.value = base ? StudioTemplateTools.clone(base) : null;
         }
       } catch (error) {
         notify('No se pudo abrir la plantilla: ' + error.message);
@@ -2755,7 +2805,11 @@ createApp({
       setStyleFont,
       styleFonts,
       styleTextSizes,
-      setStyleTextSize,
+      styleTextCustomized,
+      sideBSizes,
+      resetStyleTextSize,
+      songSizeInput,
+      artistSizeInput,
       styleCard,
       useTemplate,
       actionCardId,
