@@ -377,6 +377,11 @@ try {
           await shaded.locator('[data-holder-outline]').getAttribute('stroke'),
           '#dc7a24',
         );
+        assert.equal(
+          await shaded.locator('[data-holder-outline]').getAttribute('stroke-width'),
+          '1',
+        );
+        assert.equal(await shaded.locator('[data-card-edge]').count(), 1);
         const label = shaded.locator('..');
         await label.click();
         await label.getByRole('button', { name: 'Estilo de tarjeta' }).click();
@@ -403,10 +408,9 @@ try {
         assert.equal(await page.getByLabel('Ancho · mm', { exact: true }).count(), 0);
         assert.equal(await page.getByLabel('Alto · mm', { exact: true }).count(), 0);
         const complete = page.locator('.print-preview-card').first();
+        assert.equal(await complete.locator('[data-holder-outline]').count(), 1);
         assert.equal(
-          await complete
-            .locator('[data-holder-outline], [data-holder-alert], .holder-warning')
-            .count(),
+          await complete.locator('[data-card-edge], [data-holder-alert], .holder-warning').count(),
           0,
         );
         await complete.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
@@ -433,12 +437,30 @@ try {
           }),
           [255, 255],
         );
+        const gap = page.getByLabel('Separación · mm');
+        const previousGap = await gap.inputValue();
+        await gap.fill('0');
+        const cutY = +(Number(await page.getByLabel('Margen · mm').inputValue()) + 25.2).toFixed(5);
+        const cross = page.locator(
+          `.print-marks line[x1="103.75"][x2="106.25"][y1="${cutY}"][y2="${cutY}"]`,
+        );
+        await cross.waitFor({ state: 'attached' });
+        const guides = page.getByRole('checkbox', { name: 'Marcas de centrado y corte' });
+        await guides.uncheck();
+        assert.equal(await cross.count(), 0);
+        await guides.check();
+        await page.locator('.paper-sheet').screenshot({
+          path: `.test-artifacts/crucetas-impresion-${width}.png`,
+        });
         if (width === 360) {
           const downloaded = page.waitForEvent('download');
           await page.getByRole('button', { name: /Descargar PDF · 1:1/ }).click();
           const pdf = await downloaded;
           const bytes = await readFile(await pdf.path());
-          assert.ok(pdfCommands(bytes).includes(`${pt(80.2)} ${pt(25.2)} re`));
+          const drawing = pdfCommands(bytes);
+          assert.ok(drawing.includes(`${pt(80.2)} ${pt(25.2)} re`));
+          assert.ok(drawing.includes(`${pt(103.75)} ${pt(cutY)} m\n${pt(106.25)} ${pt(cutY)} l`));
+          assert.ok(!drawing.includes('0.862745 0.478431 0.141176'));
           await writeFile('.test-artifacts/rockola-impresion.pdf', bytes);
         } else {
           await checkMouseNavigation(
@@ -447,6 +469,7 @@ try {
             '--preview-zoom',
           );
         }
+        await gap.fill(previousGap);
         await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
         await mask.uncheck();
         await model.selectOption('');
@@ -557,7 +580,9 @@ try {
           }),
         );
         await linesEditor.getByRole('button', { name: 'Artista central', exact: true }).click();
-        await linesEditor.getByLabel('Alto', { exact: true }).fill('4');
+        const heightField = linesEditor.getByLabel('Alto', { exact: true });
+        await heightField.fill('1');
+        await heightField.press('Tab');
         assert.ok(Number(await background.getAttribute('y')) < 0);
         assert.ok(Number(await background.getAttribute('height')) > 4);
         await drawing.screenshot({ path: '.test-artifacts/fondo-artista-movil.png' });
@@ -715,25 +740,53 @@ try {
               }));
             const sample = visual.getByLabel('Texto de prueba');
             const alignment = visual.getByLabel('Alineación');
-            for (const [name, factor] of [
-              ['left', 0],
-              ['center', 0.5],
-              ['right', 1],
-            ]) {
+            for (const name of ['left', 'center', 'right']) {
               await alignment.selectOption(name);
               const short = await box();
               await sample.selectOption('long');
               const long = await box();
-              assert.ok(long.width > short.width);
-              assert.ok(
-                Math.abs(short.left + short.width * factor - long.left - long.width * factor) <
-                  0.01,
-              );
+              assert.deepEqual(long, short);
               await sample.selectOption('sample');
             }
             await alignment.selectOption('center');
             await visual.locator('.designer-stage-shell').screenshot({
               path: '.test-artifacts/marco-texto-movil.png',
+              animations: 'disabled',
+            });
+          }
+          if (width === 1280) {
+            const stage = visual.locator('.designer-stage');
+            await stage.scrollIntoViewIfNeeded();
+            const bounds = await stage.boundingBox();
+            const glyph = await stage.locator('text[data-text-layer]').first().boundingBox();
+            await page.mouse.move(glyph.x + glyph.width / 2, glyph.y + glyph.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(bounds.x + 1, bounds.y + 1, { steps: 4 });
+            await page.mouse.up();
+            const x = visual.getByLabel('X', { exact: true });
+            const y = visual.getByLabel('Y', { exact: true });
+            assert.equal(await x.inputValue(), '0');
+            assert.equal(await y.inputValue(), '0');
+            await page.keyboard.press('ArrowRight');
+            await page.keyboard.press('ArrowDown');
+            assert.equal(await x.inputValue(), '1');
+            assert.equal(await y.inputValue(), '1');
+            const handle = stage.locator('.designer-resize');
+            const stop = await handle.boundingBox();
+            const oldWidth = await stage
+              .locator('.designer-selection')
+              .evaluate((node) => parseFloat(node.style.width));
+            await page.mouse.move(stop.x + stop.width / 2, stop.y + stop.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(stop.x + stop.width / 2 + 25, stop.y + stop.height / 2 + 12);
+            assert.ok(
+              await stage
+                .locator('.designer-selection')
+                .evaluate((node, previous) => parseFloat(node.style.width) > previous, oldWidth),
+            );
+            await page.mouse.up();
+            await visual.screenshot({
+              path: '.test-artifacts/editor-mm-1280.png',
               animations: 'disabled',
             });
           }
@@ -1186,9 +1239,25 @@ try {
       assert.ok(
         borderControls.every((control) => Math.abs(control.bottom - borderControls[0].bottom) < 2),
       );
-      await editor.getByLabel('Ancho', { exact: true }).fill('160');
+      const [cardMmWidth, cardMmHeight] = (
+        await editor.locator('.designer-preview-options > span').textContent()
+      )
+        .split('×')
+        .map((value) => parseFloat(value));
+      const mmX = (value) => (value * cardMmWidth) / 300;
+      const mmY = (value) => (value * cardMmHeight) / 150;
+      const nearMeasure = async (label, expected, tolerance = 0.02) =>
+        assert.ok(
+          Math.abs(
+            Number(await editor.getByLabel(label, { exact: true }).inputValue()) - expected,
+          ) < tolerance,
+          label,
+        );
+      const widthField = editor.getByLabel('Ancho', { exact: true });
+      await widthField.fill(String(mmX(160)));
+      await widthField.press('Tab');
       await editor.getByRole('button', { name: 'Centrar horizontalmente', exact: true }).click();
-      assert.equal(await editor.getByLabel('X', { exact: true }).inputValue(), '70');
+      await nearMeasure('X', mmX(70));
       await editor.getByRole('button', { name: 'Deshacer en plantilla', exact: true }).click();
       await editor.getByRole('button', { name: 'Rehacer en plantilla', exact: true }).click();
       await editor.getByRole('button', { name: 'Enviar capa hacia atrás', exact: true }).click();
@@ -1210,7 +1279,7 @@ try {
       await stage.scrollIntoViewIfNeeded();
       await stage.focus();
       await page.keyboard.press('ArrowRight');
-      assert.equal(await editor.getByLabel('X', { exact: true }).inputValue(), '11');
+      await nearMeasure('X', mmX(10) + 1);
       const rect = await stage.boundingBox();
       const from = { x: rect.x + (61 * rect.width) / 300, y: rect.y + (80 * rect.height) / 150 };
       await page.mouse.move(from.x, from.y);
@@ -1219,8 +1288,8 @@ try {
         steps: 5,
       });
       await page.mouse.up();
-      assert.equal(await editor.getByLabel('X', { exact: true }).inputValue(), '27');
-      assert.equal(await editor.getByLabel('Y', { exact: true }).inputValue(), '65');
+      await nearMeasure('X', mmX(26) + 1, 0.3);
+      await nearMeasure('Y', mmY(65), 0.3);
       const handle = editor.locator('.designer-resize');
       const handleRect = await handle.boundingBox();
       await page.mouse.move(
@@ -1234,8 +1303,8 @@ try {
         { steps: 5 },
       );
       await page.mouse.up();
-      assert.equal(await editor.getByLabel('Ancho', { exact: true }).inputValue(), '120');
-      assert.equal(await editor.getByLabel('Alto', { exact: true }).inputValue(), '60');
+      await nearMeasure('Ancho', mmX(120), 0.3);
+      await nearMeasure('Alto', mmY(60), 0.3);
       const layout = await editor.evaluate((node) => {
         const r = node.getBoundingClientRect();
         const tools = Array.from(node.querySelectorAll('.designer-tools .control-icon')).map(
@@ -1327,7 +1396,7 @@ try {
       await stage.focus();
       await page.keyboard.press('ArrowRight');
       await page.keyboard.press('Delete');
-      assert.equal(await xInput.inputValue(), '27');
+      await nearMeasure('X', mmX(26) + 1, 0.3);
       assert.equal(await editor.locator('.designer-layers li').count(), 5);
       await editor.getByRole('button', { name: 'Vaciar lienzo', exact: true }).click();
       assert.equal(await editor.locator('.designer-layers li').count(), 1);

@@ -1,3 +1,9 @@
+# 7.36.0
+
+- Composición muestra el borde real de cada tarjeta en gris y la abertura del portatarjetas con un trazo naranja más fino.
+- Impresión muestra la abertura como guía de vista previa. Con separación de 0 mm, añade crucetas de corte interiores que también salen en el PDF.
+- El editor usa milímetros en las propiedades de capa y muestra la caja completa del texto al moverlo o redimensionarlo. Las flechas funcionan al enfocar el lienzo.
+
 # 7.35.0
 
 - Composición muestra la abertura del portatarjetas con un trazo naranja y avisa con un punto rojo cuando oculta títulos o artistas.

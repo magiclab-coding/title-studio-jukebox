@@ -1692,7 +1692,7 @@
                           v-for="(item, i) in previewItems"
                           :key="i"
                           class="print-preview-card"
-                          v-html="svg(item.card)"
+                          v-html="svg(item.card, 'print-preview')"
                           :style="itemStyle(item)"
                         ></div>
                         <svg
