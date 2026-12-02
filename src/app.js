@@ -446,8 +446,16 @@ function holderMaskActive(settings) {
 let holderClipId = 0;
 function makeSvg(card, settings, holderView) {
   const svg = makeCardArtwork(card, settings);
-  if (holderView !== 'composition' || !holderMaskActive(settings)) return svg;
-  const transform = `scale(${300 / 591.54} ${(300 * settings.height) / settings.width / 185.87})`;
+  const composition = holderView === 'composition';
+  if (!composition && holderView !== 'print-preview') return svg;
+  const bottom = (300 * settings.height) / settings.width;
+  const edge = composition
+    ? `<rect data-card-edge="" width="300" height="${bottom}" fill="none" stroke="#9ca39f" stroke-width="2" vector-effect="non-scaling-stroke" aria-hidden="true"/>`
+    : '';
+  if (!holderMaskActive(settings)) return svg.slice(0, -6) + edge + '</svg>';
+  const transform = `scale(${300 / 591.54} ${bottom / 185.87})`;
+  const outline = `<path data-holder-outline="" d="${rockOlaOpening}" transform="${transform}" fill="none" stroke="#dc7a24" stroke-width="1" vector-effect="non-scaling-stroke" aria-hidden="true"/>`;
+  if (!composition) return svg.slice(0, -6) + outline + '</svg>';
   const id = 'holder-window-' + ++holderClipId;
   const start = svg.indexOf('>') + 1;
   const artwork = svg.slice(start, -6);
@@ -455,13 +463,13 @@ function makeSvg(card, settings, holderView) {
   const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
     tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
   );
-  const bottom = (300 * settings.height) / settings.width;
   return (
     svg.slice(0, -6) +
     `<path data-holder-shade="" ${outside} fill="white" fill-opacity="0.84" fill-rule="evenodd"/>` +
     `<defs><clipPath id="${id}"><path ${outside} clip-rule="evenodd"/></clipPath></defs>` +
     `<g class="holder-warning" visibility="hidden" clip-path="url(#${id})" aria-hidden="true">${warning}</g>` +
-    `<path data-holder-outline="" d="${rockOlaOpening}" transform="${transform}" fill="none" stroke="#dc7a24" stroke-width="2.6" vector-effect="non-scaling-stroke" aria-hidden="true"/>` +
+    edge +
+    outline +
     `<g data-holder-alert="" visibility="hidden" role="img" aria-label="Texto oculto por el portatarjetas"><title>Texto oculto por el portatarjetas</title><circle cx="9" cy="${bottom - 9}" r="5.5" fill="#c52232" stroke="white" stroke-width="1.5"/></g></svg>`
   );
 }

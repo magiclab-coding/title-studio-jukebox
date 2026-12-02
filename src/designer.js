@@ -890,7 +890,6 @@ globalThis.StudioComponents.TemplateDesigner = {
       fieldToAdd: 'a',
       sampleMode: 'sample',
       stopDrag: null,
-      textBounds: null,
     };
   },
   computed: {
@@ -951,25 +950,44 @@ globalThis.StudioComponents.TemplateDesigner = {
     selectionStyle() {
       const e = this.selectedLayer;
       if (!e || !e.visible) return {};
-      const bounds = this.textBounds?.id === e.id ? this.textBounds : null;
-      const { x, y, width, height } = bounds || { x: 0, y: 0, width: e.width, height: e.height };
+      const verticalScale = this.axisScale.y / this.axisScale.x;
+      const rotation = `rotate(${e.rotation}deg)`;
       return {
-        left: (e.x + x) / 3 + '%',
-        top: (e.y + y) / 1.5 + '%',
-        width: width / 3 + '%',
-        height: height / 1.5 + '%',
-        transform: 'rotate(' + e.rotation + 'deg)',
-        transformOrigin:
-          ((e.width / 2 - x) / width) * 100 + '% ' + ((e.height / 2 - y) / height) * 100 + '%',
+        left: e.x / 3 + '%',
+        top: e.y / 1.5 + '%',
+        width: e.width / 3 + '%',
+        height: e.height / 1.5 + '%',
+        transform:
+          e.type === 'text'
+            ? rotation
+            : `scaleY(${verticalScale}) ${rotation} scaleY(${1 / verticalScale})`,
       };
+    },
+    axisScale() {
+      // Internamente se conserva el lienzo histórico de 300 × 150 unidades.
+      return { x: this.settings.width / 300, y: this.settings.height / 150 };
+    },
+    layerMeasures() {
+      if (!this.selectedLayer) return [];
+      return [
+        { key: 'x', label: 'X', axis: 'x', min: 0, max: 300 },
+        { key: 'y', label: 'Y', axis: 'y', min: 0, max: 150 },
+        { key: 'width', label: 'Ancho', axis: 'x', min: 2, max: 300 },
+        { key: 'height', label: 'Alto', axis: 'y', min: 2, max: 150 },
+      ].map((field) => {
+        const scale = this.axisScale[field.axis];
+        return {
+          ...field,
+          scale,
+          value: +(this.selectedLayer[field.key] * scale).toFixed(2),
+        };
+      });
     },
     dirty() {
       return JSON.stringify(this.model) !== this.cleanState;
     },
   },
   watch: {
-    preview: { handler: 'updateTextBounds', flush: 'post' },
-    selectedId: { handler: 'updateTextBounds', flush: 'post' },
     model: {
       deep: true,
       handler() {
@@ -981,11 +999,9 @@ globalThis.StudioComponents.TemplateDesigner = {
     this.lastState = JSON.stringify(this.model);
     this.cleanState = this.lastState;
     this.selectedId = this.layers.find((e) => e.type === 'text')?.id || '';
-    globalThis.document?.fonts?.addEventListener('loadingdone', this.updateTextBounds);
   },
   beforeUnmount() {
     this.stopDrag?.();
-    globalThis.document?.fonts?.removeEventListener('loadingdone', this.updateTextBounds);
   },
   methods: {
     setLayerTextSize(value) {
@@ -995,40 +1011,16 @@ globalThis.StudioComponents.TemplateDesigner = {
       const base = size / globalThis.StudioTemplateTools.textScale(layer, this.model);
       layer.fontSize = Math.min(100, Math.max(4, base));
     },
-    updateTextBounds() {
+    setLayerMeasure(field, event) {
       const layer = this.selectedLayer;
-      const text =
-        layer?.type === 'text' &&
-        this.$refs.stage?.querySelector('[data-text-layer="' + CSS.escape(layer.id) + '"]');
-      if (!text?.getBBox || !text.textContent) {
-        this.textBounds = null;
-        return;
-      }
-      const { y, height } = text.getBBox();
-      const verticalScale = (2 * this.settings.height) / this.settings.width;
-      const background = text.previousElementSibling;
-      if (background?.hasAttribute('data-text-background')) {
-        const box = background.getBBox();
-        this.textBounds = {
-          id: layer.id,
-          x: box.x,
-          y: box.y / verticalScale,
-          width: box.width,
-          height: box.height / verticalScale,
-        };
-        return;
-      }
-      const anchor = Number(text.getAttribute('x'));
-      const width = text.getComputedTextLength() + 4;
-      // Usa las dimensiones del texto dibujado y mantiene su anclaje al crecer.
-      const offset = { left: 0, center: width / 2, right: width }[layer.align];
-      this.textBounds = {
-        id: layer.id,
-        x: anchor - offset,
-        y: (y - 2) / verticalScale,
-        width,
-        height: (height + 4) / verticalScale,
-      };
+      if (!layer || layer.locked) return;
+      const input = event.target;
+      if (Number.isFinite(input.valueAsNumber))
+        layer[field.key] = Math.max(
+          field.min,
+          Math.min(field.max, input.valueAsNumber / field.scale),
+        );
+      input.value = +(layer[field.key] * field.scale).toFixed(2);
     },
     remember() {
       const next = JSON.stringify(this.model);
@@ -1149,52 +1141,73 @@ globalThis.StudioComponents.TemplateDesigner = {
       if (!this.selectedLayer) this.selectedId = '';
     },
     // Las coordenadas se convierten desde píxeles de pantalla al lienzo lógico.
+    moveLayer(layer, x, y) {
+      layer.x = Math.max(0, Math.min(300 - layer.width, x));
+      layer.y = Math.max(0, Math.min(150 - layer.height, y));
+    },
     startPointer(event, resize = false) {
       if (event.button !== 0) return;
-      const box = this.$refs.stage.getBoundingClientRect();
+      const stage = this.$refs.stage;
+      const box = stage.getBoundingClientRect();
+      const verticalScale = this.axisScale.y / this.axisScale.x;
+      const unrotate = (layer, dx, dy) => {
+        const angle = (-layer.rotation * Math.PI) / 180;
+        const scale = layer.type === 'text' ? verticalScale : 1;
+        return [
+          dx * Math.cos(angle) - dy * scale * Math.sin(angle),
+          (dx * Math.sin(angle)) / scale + dy * Math.cos(angle),
+        ];
+      };
       let e = this.selectedLayer;
       const x = ((event.clientX - box.left) * 300) / box.width,
         y = ((event.clientY - box.top) * 150) / box.height;
       if (!resize) {
-        e = [...this.layers].reverse().find((layer) => {
+        const candidates = [...this.layers].reverse().filter((layer) => {
           if (!layer.visible || layer.locked) return false;
-          const angle = (-layer.rotation * Math.PI) / 180;
-          const dx = x - layer.x - layer.width / 2,
-            dy = y - layer.y - layer.height / 2;
-          const lx = dx * Math.cos(angle) - dy * Math.sin(angle) + layer.width / 2;
-          const ly = dx * Math.sin(angle) + dy * Math.cos(angle) + layer.height / 2;
-          return lx >= 0 && lx <= layer.width && ly >= 0 && ly <= layer.height;
+          const [dx, dy] = unrotate(
+            layer,
+            x - layer.x - layer.width / 2,
+            y - layer.y - layer.height / 2,
+          );
+          return Math.abs(dx) <= layer.width / 2 && Math.abs(dy) <= layer.height / 2;
         });
+        const selected = candidates.find((layer) => layer.id === this.selectedId);
+        const paintedText = candidates.find((layer) => {
+          if (layer.type !== 'text') return false;
+          const text = stage.querySelector('[data-text-layer="' + CSS.escape(layer.id) + '"]');
+          const matrix = text?.getScreenCTM();
+          if (!matrix) return false;
+          const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+            matrix.inverse(),
+          );
+          const hit = text.getBBox();
+          return (
+            point.x >= hit.x &&
+            point.x <= hit.x + hit.width &&
+            point.y >= hit.y &&
+            point.y <= hit.y + hit.height
+          );
+        });
+        e = (selected?.type !== 'text' && selected) || paintedText || selected || candidates[0];
         this.selectedId = e?.id || '';
       }
+      stage.focus({ preventScroll: true });
       if (!e || e.locked) return;
       event.preventDefault();
       const origin = { x: e.x, y: e.y, width: e.width, height: e.height };
       const before = JSON.stringify(this.model);
       this.dragging = true;
-      const stage = this.$refs.stage;
       stage.setPointerCapture?.(event.pointerId);
       const move = (ev) => {
         if (e.locked) return;
         const dx = ((ev.clientX - event.clientX) * 300) / box.width;
         const dy = ((ev.clientY - event.clientY) * 150) / box.height;
         if (resize) {
-          const angle = (-e.rotation * Math.PI) / 180;
-          e.width = Math.round(
-            Math.max(
-              4,
-              Math.min(300 - origin.x, origin.width + dx * Math.cos(angle) - dy * Math.sin(angle)),
-            ),
-          );
-          e.height = Math.round(
-            Math.max(
-              4,
-              Math.min(150 - origin.y, origin.height + dx * Math.sin(angle) + dy * Math.cos(angle)),
-            ),
-          );
+          const [dw, dh] = unrotate(e, dx, dy);
+          e.width = Math.max(2, Math.min(300 - origin.x, origin.width + dw));
+          e.height = Math.max(2, Math.min(150 - origin.y, origin.height + dh));
         } else {
-          e.x = Math.round(Math.max(0, Math.min(300 - e.width, origin.x + dx)));
-          e.y = Math.round(Math.max(0, Math.min(150 - e.height, origin.y + dy)));
+          this.moveLayer(e, origin.x + dx, origin.y + dy);
         }
       };
       const stop = (ev) => {
@@ -1233,12 +1246,15 @@ globalThis.StudioComponents.TemplateDesigner = {
         ArrowDown: [0, 1],
       };
       const d = deltas[event.key];
-      if (d) {
+      if (d && event.target === this.$refs.stage) {
         event.preventDefault();
         if (e.locked) return;
         const step = event.shiftKey ? 10 : 1;
-        e.x = Math.max(0, Math.min(300 - e.width, e.x + d[0] * step));
-        e.y = Math.max(0, Math.min(150 - e.height, e.y + d[1] * step));
+        this.moveLayer(
+          e,
+          e.x + (d[0] * step) / this.axisScale.x,
+          e.y + (d[1] * step) / this.axisScale.y,
+        );
       }
     },
     async importAsset(event) {
@@ -1383,7 +1399,7 @@ globalThis.StudioComponents.TemplateDesigner = {
                 <label><span class="sr-only">Texto de prueba</span><select v-model="sampleMode" aria-label="Texto de prueba"><option value="sample">Texto de muestra</option><option value="long">Probar nombres largos</option></select></label>
                 <button type="button" class="text-btn" :disabled="!hasUnlockedLayers" @click="clear">Vaciar lienzo</button>
               </div>
-              <p class="designer-help">Arrastra las capas o ajusta sus medidas. Flechas para mover · Mayús para pasos de 10.</p>
+              <p class="designer-help">Arrastra las capas o ajusta sus medidas. En el lienzo, flechas para mover 1 mm · Mayús y flechas para mover 10 mm.</p>
               <div v-if="selectedLayer" class="designer-current-layer">
                 <label for="designer-current-layer-name">Capa Actual</label>
                 <input id="designer-current-layer-name" v-model="selectedLayer.name" :disabled="selectedLayer.locked" maxlength="80" />
@@ -1426,10 +1442,7 @@ globalThis.StudioComponents.TemplateDesigner = {
                 <p v-if="selectedLayer.locked" class="small-muted" role="status">Capa bloqueada. Usa el candado de la lista para editarla.</p>
                 <fieldset class="designer-property-fields" :disabled="selectedLayer.locked" aria-label="Ajustes de capa">
                   <div class="designer-measures">
-                    <label>X<input type="number" min="0" max="300" v-model.number="selectedLayer.x" /></label>
-                    <label>Y<input type="number" min="0" max="150" v-model.number="selectedLayer.y" /></label>
-                    <label>Ancho<input type="number" min="2" max="300" v-model.number="selectedLayer.width" /></label>
-                    <label>Alto<input type="number" min="2" max="150" v-model.number="selectedLayer.height" /></label>
+                    <label v-for="field in layerMeasures" :key="field.key">{{ field.label }} · mm<input type="number" :aria-label="field.label" :min="(field.min * field.scale).toFixed(2)" :max="(field.max * field.scale).toFixed(2)" step="0.01" :value="field.value" @change="setLayerMeasure(field, $event)" /></label>
                     <label>Giro · °<input type="number" min="-180" max="180" v-model.number="selectedLayer.rotation" /></label>
                     <label>Opacidad<input type="number" min="0" max="1" step="0.05" v-model.number="selectedLayer.opacity" /></label>
                   </div>

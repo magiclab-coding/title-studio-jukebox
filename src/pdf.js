@@ -64,11 +64,25 @@ globalThis.StudioPDF = {
         [...point(mid - 1.25, middle), ...point(mid + 1.25, middle)],
       );
     }
-    if (StudioPDF.hasGutters(s)) {
+    const slot = (x, y) => `${mm(x)},${mm(y)}`;
+    const occupied = new Set(items.map(({ x, y }) => slot(x, y)));
+    if (gap === 0) {
+      // Una unión interior lleva una sola cruceta si las cuatro posiciones están ocupadas.
+      for (const { x, y } of items) {
+        const right = mm(x + width);
+        const bottom = mm(y + height);
+        if (
+          occupied.has(slot(right, y)) &&
+          occupied.has(slot(x, bottom)) &&
+          occupied.has(slot(right, bottom))
+        ) {
+          marks.push([right - 1.25, bottom, right + 1.25, bottom]);
+          marks.push([right, bottom - 1.25, right, bottom + 1.25]);
+        }
+      }
+    } else if (StudioPDF.hasGutters(s)) {
       // Solo los huecos entre tarjetas vecinas llevan trazos interiores.
       const clearance = 0.25 + bleed;
-      const slot = (x, y) => `${mm(x)},${mm(y)}`;
-      const occupied = new Set(items.map(({ x, y }) => slot(x, y)));
       for (const { x, y } of items) {
         if (occupied.has(slot(x + width + gap, y))) {
           for (const edge of [y, y + height]) {
