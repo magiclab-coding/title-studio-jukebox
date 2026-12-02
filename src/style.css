@@ -4000,6 +4000,14 @@ select:disabled {
   width: 100%;
   padding-inline: 8px 32px;
   appearance: textfield;
+  border: 1px solid #cbd6d0;
+  border-radius: 9px;
+  background: #f7f9f8;
+  color: var(--ink);
+}
+.style-editor-fields .style-size-input input:focus-visible {
+  outline: 2px solid #456b59;
+  outline-offset: -2px;
 }
 .style-size-input input::-webkit-inner-spin-button {
   appearance: none;
