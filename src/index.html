@@ -377,7 +377,7 @@
                             : 'Toca un hueco para insertar · Toca una tarjeta para ver sus acciones'
                         }}
                         <span v-if="usesHolderMask" class="holder-warning-note">
-                          · En rojo, el texto que tapará el portatarjetas
+                          · Punto rojo si el portatarjetas tapa un título o artista
                         </span>
                       </div>
                       <div
@@ -444,6 +444,7 @@
                               >
                                 <div
                                   class="positioned-svg"
+                                  v-holder-alert
                                   v-html="svg(slot.item.card, 'composition')"
                                 ></div>
                                 <div
@@ -818,16 +819,37 @@
                           @update:model-value="setStyleFont('font', $event)"
                           :options="fontOptions"
                           :sample="styleCard.a"
-                        ></font-picker
-                        ><label
-                          >Tamaño · px<input
-                            type="number"
-                            min="1"
-                            step="any"
-                            :value="styleTextSizes.titlePx"
-                            @change="setStyleTextSize('titlePx', $event.target.value)"
-                            aria-label="Tamaño canciones" /></label
-                        ><color-picker
+                        ></font-picker>
+                        <div class="style-size">
+                          <label for="style-song-size"
+                            ><span class="style-size-word">Tamaño · </span>px
+                            <span>{{ styleTextCustomized('titlePx') ? 'Ajuste' : 'Base' }}</span>
+                          </label>
+                          <div class="style-size-input">
+                            <input
+                              id="style-song-size"
+                              type="number"
+                              min="1"
+                              step="any"
+                              v-model.lazy="songSizeInput"
+                              aria-label="Tamaño canciones"
+                              :aria-describedby="
+                                sideBSizes === null ? undefined : 'style-song-sides'
+                              "
+                            />
+                            <button
+                              type="button"
+                              class="style-size-reset"
+                              :disabled="!styleTextCustomized('titlePx')"
+                              @click="resetStyleTextSize('titlePx')"
+                              aria-label="Restablecer tamaño de canciones de la plantilla"
+                              title="Restablecer tamaño de la plantilla"
+                            >
+                              ↺
+                            </button>
+                          </div>
+                        </div>
+                        <color-picker
                           :paper="styleCard.paper"
                           label="Color canciones"
                           :automatic-background="inkBackdrop(styleCard, 'ink')"
@@ -835,6 +857,13 @@
                           :model-value="styleCard.ink"
                           @update:model-value="setStyleColor('ink', $event)"
                         ></color-picker>
+                        <small
+                          v-if="sideBSizes !== null"
+                          id="style-song-sides"
+                          class="style-size-sides"
+                        >
+                          Cara A {{ styleTextSizes.titlePx }} px · Cara B {{ sideBSizes }} px
+                        </small>
                       </div>
                       <div class="type-row">
                         <font-picker
@@ -844,16 +873,34 @@
                           :options="fontOptions"
                           :sample="artistName(styleCard)"
                           inherit
-                        ></font-picker
-                        ><label
-                          >Tamaño · px<input
-                            type="number"
-                            min="1"
-                            step="any"
-                            :value="styleTextSizes.artistPx"
-                            @change="setStyleTextSize('artistPx', $event.target.value)"
-                            aria-label="Tamaño artista" /></label
-                        ><color-picker
+                        ></font-picker>
+                        <div class="style-size">
+                          <label for="style-artist-size"
+                            ><span class="style-size-word">Tamaño · </span>px
+                            <span>{{ styleTextCustomized('artistPx') ? 'Ajuste' : 'Base' }}</span>
+                          </label>
+                          <div class="style-size-input">
+                            <input
+                              id="style-artist-size"
+                              type="number"
+                              min="1"
+                              step="any"
+                              v-model.lazy="artistSizeInput"
+                              aria-label="Tamaño artista"
+                            />
+                            <button
+                              type="button"
+                              class="style-size-reset"
+                              :disabled="!styleTextCustomized('artistPx')"
+                              @click="resetStyleTextSize('artistPx')"
+                              aria-label="Restablecer tamaño de artista de la plantilla"
+                              title="Restablecer tamaño de la plantilla"
+                            >
+                              ↺
+                            </button>
+                          </div>
+                        </div>
+                        <color-picker
                           :paper="styleCard.paper"
                           label="Color artista"
                           :automatic-background="inkBackdrop(styleCard, 'artistInk')"
@@ -1574,10 +1621,9 @@
                       <input
                         type="checkbox"
                         v-model="settings.bleed"
-                        :disabled="usesHolderMask || !printHasGutters"
+                        :disabled="!printHasGutters"
                       />
-                      Extender fondo 1 mm<span v-if="usesHolderMask"> (máscara activa)</span
-                      ><span v-else-if="!printHasGutters"> (requiere 4 mm)</span>
+                      Extender fondo 1 mm<span v-if="!printHasGutters"> (requiere 4 mm)</span>
                     </label>
                     <div class="print-summary">
                       <b>{{ printCards.length }} etiquetas · {{ pageCount }} hoja(s)</b
@@ -1646,7 +1692,7 @@
                           v-for="(item, i) in previewItems"
                           :key="i"
                           class="print-preview-card"
-                          v-html="svg(item.card, 'print')"
+                          v-html="svg(item.card)"
                           :style="itemStyle(item)"
                         ></div>
                         <svg

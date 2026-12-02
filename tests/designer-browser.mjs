@@ -373,15 +373,45 @@ try {
           await warning.locator('..').getAttribute('clip-path'),
           /^url\(#holder-window-/,
         );
+        assert.equal(
+          await shaded.locator('[data-holder-outline]').getAttribute('stroke'),
+          '#dc7a24',
+        );
+        const label = shaded.locator('..');
+        await label.click();
+        await label.getByRole('button', { name: 'Estilo de tarjeta' }).click();
+        const size = page.getByLabel('Tamaño canciones', { exact: true });
+        const reset = page.getByRole('button', {
+          name: 'Restablecer tamaño de canciones de la plantilla',
+        });
+        const baseSize = await size.inputValue();
+        await size.fill('43');
+        await size.press('Tab');
+        assert.ok(await reset.isEnabled());
+        await page.getByRole('button', { name: 'Guardar estilo', exact: true }).last().click();
+        await shaded
+          .locator('[data-holder-alert][visibility="visible"]')
+          .waitFor({ state: 'attached' });
         await shaded.screenshot({ path: `.test-artifacts/rockola-composicion-${width}.png` });
+        await label.click();
+        await label.getByRole('button', { name: 'Estilo de tarjeta' }).click();
+        await reset.click();
+        assert.equal(await size.inputValue(), baseSize);
+        assert.ok(await reset.isDisabled());
+        await page.getByRole('button', { name: 'Guardar estilo', exact: true }).last().click();
         await rail.getByRole('button', { name: 'Impresión y salida', exact: true }).click();
         assert.equal(await page.getByLabel('Ancho · mm', { exact: true }).count(), 0);
         assert.equal(await page.getByLabel('Alto · mm', { exact: true }).count(), 0);
-        const clipped = page.locator('.print-preview-card:has([data-holder-print])').first();
-        assert.equal(await clipped.locator('.holder-warning').count(), 0);
-        await clipped.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
+        const complete = page.locator('.print-preview-card').first();
+        assert.equal(
+          await complete
+            .locator('[data-holder-outline], [data-holder-alert], .holder-warning')
+            .count(),
+          0,
+        );
+        await complete.screenshot({ path: `.test-artifacts/rockola-impresion-${width}.png` });
         assert.deepEqual(
-          await clipped.evaluate(async (card) => {
+          await complete.evaluate(async (card) => {
             const svg = card.querySelector('svg');
             const url = URL.createObjectURL(new Blob([svg.outerHTML], { type: 'image/svg+xml' }));
             try {
@@ -401,7 +431,7 @@ try {
               URL.revokeObjectURL(url);
             }
           }),
-          [0, 255],
+          [255, 255],
         );
         if (width === 360) {
           const downloaded = page.waitForEvent('download');
@@ -536,6 +566,44 @@ try {
           .click();
         await drawing.waitFor({ state: 'detached' });
         const ribbon = page.getByRole('button', { name: 'Valores de plantilla Ribbon No. 45' });
+        const editableRibbon = await page.evaluate(() => {
+          const tools = globalThis.StudioTemplateTools;
+          const template = tools.fromBuiltinSvg(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150"><path d="M6 58L20 75L6 92H294L280 75L294 58Z" fill="#004400"/><text data-disc-field="artist" data-disc-width="290" x="150" y="75" text-anchor="middle" fill="#ffffff" font-size="19">Artista</text></svg>',
+            { paper: '#ffffff', graphicsInk: '#004400', artistInk: 'auto' },
+          );
+          const card = { ...template, customDesign: template.design, artist: 'Artista' };
+          const artist = template.design.elements.find((layer) => layer.field === 'artist');
+          const draw = (background, ink) => {
+            card.graphicsInk = background;
+            card.artistInk = ink;
+            const svg = tools.render(
+              card,
+              { width: 76, height: 38 },
+              {
+                fit: (text) => ({ text, width: 50 }),
+              },
+            );
+            const text = new DOMParser()
+              .parseFromString(svg, 'image/svg+xml')
+              .querySelector('text');
+            return [tools.textBackdrop(artist, card), text.getAttribute('fill')];
+          };
+          return [
+            draw('#ff8000', 'auto'),
+            draw('#ed649e', 'auto'),
+            draw('#f9c1d8', 'auto'),
+            draw('#ffff00', 'auto'),
+            draw('#ff8000', '#123456'),
+          ];
+        });
+        assert.deepEqual(editableRibbon, [
+          ['#ff8000', '#ffffff'],
+          ['#ed649e', '#ffffff'],
+          ['#f9c1d8', '#000000'],
+          ['#ffff00', '#0000ff'],
+          ['#ff8000', '#123456'],
+        ]);
         await ribbon.click();
         const chooseColor = async (label, choice) => {
           await styleModal.getByRole('button', { name: label, exact: true }).click();
@@ -1291,6 +1359,9 @@ try {
       await styleModal.locator('.custom-style-preview svg image').waitFor({ state: 'visible' });
       await styleModal.getByRole('button', { name: 'Color del papel', exact: true }).click();
       await page.getByRole('button', { name: 'Usar Verde #008000', exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Usar Verde #008000', exact: true })
+        .waitFor({ state: 'hidden' });
       const linkedBackground = styleModal.locator('.custom-style-preview [data-text-background]');
       assert.equal(await linkedBackground.getAttribute('fill'), '#008000');
       const previewText = styleModal.locator('.custom-style-preview svg text');
@@ -1299,6 +1370,28 @@ try {
         Number(await songSize.inputValue()),
         Number(Number(await previewText.first().getAttribute('font-size')).toFixed(2)),
       );
+      const baseSong = await songSize.inputValue();
+      const artistSize = styleModal.getByLabel('Tamaño artista', { exact: true });
+      const baseArtist = await artistSize.inputValue();
+      const adjustedSong = Number(baseSong) + 3;
+      await songSize.fill(String(adjustedSong));
+      await songSize.press('Tab');
+      await artistSize.fill(String(Number(baseArtist) + 2));
+      await artistSize.press('Tab');
+      assert.equal(
+        Number(await previewText.first().getAttribute('font-size')).toFixed(2),
+        adjustedSong.toFixed(2),
+      );
+      if (width === 360)
+        await styleModal.screenshot({ path: '.test-artifacts/estilo-tamanos-movil.png' });
+      await styleModal
+        .getByRole('button', { name: 'Restablecer tamaño de canciones de la plantilla' })
+        .click();
+      await styleModal
+        .getByRole('button', { name: 'Restablecer tamaño de artista de la plantilla' })
+        .click();
+      assert.equal(await songSize.inputValue(), baseSong);
+      assert.equal(await artistSize.inputValue(), baseArtist);
       if (width === 360) {
         // La canción A tiene una fuente propia en su capa, asignada en el editor.
         assert.equal(await previewText.first().getAttribute('font-family'), 'Courier Prime');
