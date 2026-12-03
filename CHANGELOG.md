@@ -1,3 +1,7 @@
+# 7.39.0
+
+- En Composición, el punto rojo del portatarjetas se actualiza al escribir o arrastrar un título. Desaparece en cuanto todos los textos quedan dentro de la máscara.
+
 # 7.38.0
 
 - Ajustes permite configurar varias jukeboxes y asignar una a cada composición.
