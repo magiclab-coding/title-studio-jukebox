@@ -710,7 +710,7 @@ try {
         const chooseColor = async (label, choice) => {
           await styleModal.getByRole('button', { name: label, exact: true }).click();
           await page
-            .locator('.color-popover:visible')
+            .getByRole('region', { name: 'Selector de ' + label, exact: true })
             .getByRole('button', { name: choice })
             .click();
         };
@@ -1658,7 +1658,7 @@ try {
         await page.getByRole('radio', { name: 'Rectangular', exact: true }).check();
         const margin = page.getByLabel('Margen interior por lado · mm');
         assert.equal(await margin.inputValue(), '4');
-        await margin.fill('5');
+        await margin.fill(width === 1280 ? '2' : '5');
         await page.getByRole('button', { name: 'Guardar jukebox', exact: true }).click();
         await page.locator('.panel.settings').screenshot({
           path: `.test-artifacts/perfiles-jukebox-${width}.png`,
@@ -1724,6 +1724,45 @@ try {
           await edit.press('Escape');
           assert.equal(await edit.count(), 0);
           assert.match(await title.textContent(), /Título de prueba/);
+
+          const alert = placed.locator('[data-holder-alert]');
+          const wideTitle = 'WWWWWWWWWWWWWWW';
+          const expectAlert = (visibility) =>
+            placed
+              .locator(`[data-holder-alert][visibility="${visibility}"]`)
+              .waitFor({ state: 'attached' });
+          const moveTitle = async (mm, visibility) => {
+            const grip = await handle.boundingBox();
+            const x = grip.x + grip.width / 2;
+            const y = grip.y + grip.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x + ((await placed.boundingBox()).width * mm) / 70, y);
+            await expectAlert(visibility);
+            await page.mouse.up();
+          };
+          await title.dblclick({ timeout: 8000 });
+          await edit.fill(wideTitle);
+          await expectAlert('hidden');
+          await moveTitle(8, 'visible');
+          await placed
+            .locator('..')
+            .screenshot({ path: '.test-artifacts/mascara-titulo-fuera.png' });
+          await moveTitle(-8, 'hidden');
+          await placed
+            .locator('..')
+            .screenshot({ path: '.test-artifacts/mascara-titulo-dentro.png' });
+          await edit.press('Enter');
+          assert.equal(await alert.getAttribute('visibility'), 'hidden');
+
+          await placed.locator('text[data-card-title="b"]').first().dblclick({ timeout: 8000 });
+          const sideB = page.getByLabel('Editar título cara B', { exact: true });
+          await sideB.fill(wideTitle);
+          await moveTitle(10, 'visible');
+          await sideB.press('Enter');
+          await title.dblclick({ timeout: 8000 });
+          await moveTitle(-2, 'visible');
+          await edit.press('Enter');
         } else {
           await title.tap({ timeout: 8000 });
           await title.tap({ timeout: 8000 });
