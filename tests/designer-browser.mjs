@@ -1670,14 +1670,30 @@ try {
         await page.locator('.composition-manager').screenshot({
           path: `.test-artifacts/jukebox-en-composicion-${width}.png`,
         });
+        const title = placed.locator('text[data-card-title="a"]').first();
         if (width === 1280) {
-          await placed.locator('text[data-card-title="a"]').first().dblclick({ timeout: 8000 });
-          const dialog = page.locator('.card-form-modal');
-          await dialog.getByLabel('Canción A', { exact: true }).fill('Título de prueba');
-          assert.equal(await dialog.getByLabel('Canción B', { exact: true }).count(), 0);
-          await dialog.getByLabel('Desplazamiento horizontal · mm').fill('2');
-          await dialog.screenshot({ path: '.test-artifacts/titulo-por-tarjeta.png' });
-          await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+          await page.getByLabel('Zoom de composición').selectOption('3');
+          await title.dblclick({ timeout: 8000 });
+          const edit = page.getByLabel('Editar título cara A', { exact: true });
+          assert.ok(await edit.evaluate((input) => document.activeElement === input));
+          assert.equal(await page.locator('.card-form-modal').count(), 0);
+          await edit.fill('Título de prueba');
+          const handle = page.getByRole('button', { name: 'Arrastrar el título en horizontal' });
+          const grip = await handle.boundingBox();
+          const before = await edit.boundingBox();
+          const dx = ((await placed.boundingBox()).width * 2) / 70;
+          await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(grip.x + grip.width / 2 + dx, grip.y + grip.height / 2 + 20);
+          await page.mouse.up();
+          const after = await edit.boundingBox();
+          assert.ok(after.x > before.x);
+          assert.equal(after.y, before.y);
+          assert.ok(await edit.evaluate((input) => document.activeElement === input));
+          await placed
+            .locator('..')
+            .screenshot({ path: '.test-artifacts/titulo-en-tarjeta-1280.png' });
+          await edit.press('Enter');
           const savedTitle = await page.evaluate(() => {
             const state = JSON.parse(localStorage.getItem('title-studio-v3'));
             const item = state.compositions.find((c) => c.id === state.activeComposition).items[0];
@@ -1689,6 +1705,26 @@ try {
           assert.equal(savedTitle.text, 'Título de prueba');
           assert.equal(savedTitle.offset, 2);
           assert.notEqual(savedTitle.original, savedTitle.text);
+          await title.dblclick({ timeout: 8000 });
+          await edit.fill('No guardar este cambio');
+          await edit.press('Escape');
+          assert.equal(await edit.count(), 0);
+          assert.match(await title.textContent(), /Título de prueba/);
+        } else {
+          await title.scrollIntoViewIfNeeded();
+          const box = await title.boundingBox();
+          const x = box.x + box.width / 2,
+            y = box.y + box.height / 2;
+          await page.touchscreen.tap(x, y);
+          await page.touchscreen.tap(x, y);
+          const dialog = page.locator('.card-form-modal');
+          const song = dialog.getByLabel('Canción A', { exact: true });
+          await song.fill('Título desde móvil');
+          assert.equal(await dialog.getByLabel('Canción B', { exact: true }).count(), 0);
+          await dialog.getByLabel('Desplazamiento horizontal · mm').fill('-1');
+          await dialog.screenshot({ path: '.test-artifacts/titulo-doble-toque-360.png' });
+          await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+          assert.match(await title.textContent(), /Título desde móvil/);
         }
       }
       assert.deepEqual(errors, [], 'Sin errores de ejecución Vue');

@@ -450,7 +450,12 @@
                                 }"
                                 :style="itemStyle(slot)"
                                 @click="slotClick(slot, $event)"
-                                @pointerdown="dragStart($event, slot.item)"
+                                @pointerdown="
+                                  startTitleTap($event, slot.item);
+                                  dragStart($event, slot.item);
+                                "
+                                @pointerup="finishTitleTap($event, slot.item)"
+                                @pointercancel="finishTitleTap($event, slot.item)"
                                 @dblclick.stop="openTitleEditor($event, slot.item)"
                                 tabindex="0"
                                 role="group"
@@ -459,11 +464,53 @@
                               >
                                 <div
                                   class="positioned-svg"
+                                  :class="{
+                                    'editing-title-a':
+                                      inlineTitle?.id === slot.item.id && inlineTitle.field === 'a',
+                                    'editing-title-b':
+                                      inlineTitle?.id === slot.item.id && inlineTitle.field === 'b',
+                                  }"
                                   v-holder-alert
                                   v-html="
                                     svg(slot.item.card, 'composition', 'slot-' + slot.item.id)
                                   "
                                 ></div>
+                                <div
+                                  v-if="inlineTitle?.id === slot.item.id"
+                                  class="inline-title-editor"
+                                  :style="inlineTitleStyle"
+                                  :data-title="inlineTitle.value"
+                                  @pointerdown.stop
+                                  @click.stop
+                                  @dblclick.stop
+                                >
+                                  <input
+                                    v-model="inlineTitle.value"
+                                    :aria-label="
+                                      inlineTitle.field === 'a'
+                                        ? 'Editar título cara A'
+                                        : 'Editar título cara B'
+                                    "
+                                    maxlength="300"
+                                    @blur="finishInlineTitle(true)"
+                                    @keydown.enter.stop.prevent="finishInlineTitle(true)"
+                                    @keydown.esc.stop.prevent="finishInlineTitle(false)"
+                                  />
+                                  <button
+                                    type="button"
+                                    tabindex="-1"
+                                    class="inline-title-handle"
+                                    aria-label="Arrastrar el título en horizontal"
+                                    title="Arrastrar el título en horizontal"
+                                    @pointerdown.stop.prevent="startTitleDrag"
+                                    @pointermove="moveTitleDrag"
+                                    @pointerup="endTitleDrag"
+                                    @pointercancel="endTitleDrag"
+                                    @lostpointercapture="endTitleDrag"
+                                  >
+                                    ↔
+                                  </button>
+                                </div>
                                 <div
                                   v-if="actionCardId === slot.item.id"
                                   class="card-icon-actions"

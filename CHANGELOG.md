@@ -2,7 +2,7 @@
 
 - Ajustes permite configurar varias jukeboxes y asignar una a cada composición.
 - Las máscaras del portatarjetas pueden ser trapezoidales o rectangulares con un margen configurable.
-- Haz doble clic sobre el título de una tarjeta de la composición para editarlo o desplazarlo en horizontal.
+- En Composición, haz doble clic en un título para editarlo en la propia tarjeta y arrastrarlo en horizontal. En móvil, el doble toque abre el formulario.
 - Ajustes ofrece una sección de numeración y el historial de versiones completo.
 
 # 7.37.0

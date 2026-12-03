@@ -880,6 +880,7 @@ createApp({
     const newCompositionJukebox = ref(profileFor(composition.value).id);
     const titleTarget = ref('');
     const titleOffsetDraft = ref(0);
+    const inlineTitle = ref(null);
     function selectJukebox(id) {
       editingJukeboxId.value = id;
       const profile = settings.value.jukeboxes.find((profile) => profile.id === id);
@@ -1394,6 +1395,7 @@ createApp({
       );
     });
     watch(activeComposition, () => {
+      finishInlineTitle(false);
       selectedItemId.value = null;
       actionCardId.value = null;
       extraPages.value = 0;
@@ -1428,18 +1430,16 @@ createApp({
         moveToSlot(slot.index);
         return;
       }
-      if (
-        slot.item &&
-        event?.pointerType !== 'touch' &&
-        event?.target.closest('text[data-card-title]')
-      ) {
+      if (slot.item && event?.target.closest('text[data-card-title]')) {
+        if (editorDialog.value && titleTarget.value) return;
         const id = slot.item.id;
         const actionsVisible = actionCardId.value === id;
         selectCard(id, false);
         // El menú de acciones puede cubrir el título antes del segundo clic.
         if (!actionsVisible)
           titleClickTimer = setTimeout(() => {
-            if (selectedItemId.value === id && !editorDialog.value) actionCardId.value = id;
+            if (selectedItemId.value === id && !editorDialog.value && !inlineTitle.value)
+              actionCardId.value = id;
           }, 500);
       } else if (slot.item) selectCard(slot.item.id);
       else createAtSlot(slot.index);
@@ -1679,10 +1679,143 @@ createApp({
       editorDialog.value = true;
       actionCardId.value = null;
     }
+    function titleElement(event) {
+      const text = event.target.closest('text[data-card-title]');
+      return text && !text.closest('.holder-warning') ? text : null;
+    }
     function openTitleEditor(event, item) {
-      const field = event.target.closest('text[data-card-title]')?.dataset.cardTitle;
-      if (!['a', 'b'].includes(field) || event.target.closest('.holder-warning')) return;
-      clearTimeout(titleClickTimer);
+      if (pinchEnabled.value || event.sourceCapabilities?.firesTouchEvents) return;
+      const text = titleElement(event);
+      if (!text || movingItemId.value) return;
+      const field = text.dataset.cardTitle;
+      const card = event.currentTarget;
+      const bounds = card.getBoundingClientRect();
+      const glyphs = text.getBoundingClientRect();
+      const matrix = text.getScreenCTM();
+      if (!bounds.width || !bounds.height || !matrix) return;
+      if (titleClickTimer !== undefined) clearTimeout(titleClickTimer);
+      selectCard(item.id, false);
+      const tip = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      const caret = text.getCharNumAtPosition(tip);
+      const font = getComputedStyle(text);
+      const offset = titleOffset(item.titleOffsets?.[field]);
+      inlineTitle.value = {
+        id: item.id,
+        field,
+        value: String(item.card[field] ?? ''),
+        offset,
+        initialOffset: offset,
+        left: ((glyphs.left + glyphs.width / 2 - bounds.left) / bounds.width) * 100,
+        top: ((glyphs.top + glyphs.height / 2 - bounds.top) / bounds.height) * 100,
+        width: (glyphs.width / bounds.width) * 100,
+        fontFamily: font.fontFamily,
+        fontSize: parseFloat(font.fontSize) * Math.hypot(matrix.a, matrix.b),
+        pageWidth: pageWidth.value,
+      };
+      Vue.nextTick(() => {
+        const input = card.querySelector('.inline-title-editor input');
+        input?.focus({ preventScroll: true });
+        if (input)
+          input.setSelectionRange(
+            caret < 0 ? input.value.length : caret,
+            caret < 0 ? input.value.length : caret,
+          );
+      });
+    }
+    // Los desplazamientos de la tarjeta se guardan en mm, al margen del zoom.
+    const inlineTitleStyle = computed(() => {
+      const edit = inlineTitle.value;
+      if (!edit) return {};
+      return {
+        left:
+          edit.left +
+          ((edit.offset - edit.initialOffset) / effectiveSettings.value.width) * 100 +
+          '%',
+        top: edit.top + '%',
+        '--inline-title-width': edit.width + '%',
+        fontFamily: edit.fontFamily,
+        fontSize: Math.max(12, (edit.fontSize * pageWidth.value) / edit.pageWidth) + 'px',
+      };
+    });
+    let titleDrag;
+    function startTitleDrag(event) {
+      if (event.button !== 0 || !inlineTitle.value) return;
+      const card = event.currentTarget.closest('.positioned-label');
+      const width = card.getBoundingClientRect().width;
+      if (!width) return;
+      titleDrag = {
+        id: event.pointerId,
+        x: event.clientX,
+        offset: inlineTitle.value.offset,
+        mmPerPixel: effectiveSettings.value.width / width,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    function moveTitleDrag(event) {
+      if (!inlineTitle.value || titleDrag?.id !== event.pointerId) return;
+      inlineTitle.value.offset = titleOffset(
+        titleDrag.offset + (event.clientX - titleDrag.x) * titleDrag.mmPerPixel,
+      );
+    }
+    function endTitleDrag(event) {
+      if (titleDrag?.id !== event.pointerId) return;
+      if (event.type === 'pointercancel' && inlineTitle.value)
+        inlineTitle.value.offset = titleDrag.offset;
+      titleDrag = null;
+    }
+    function finishInlineTitle(commit) {
+      const edit = inlineTitle.value;
+      if (!edit) return;
+      inlineTitle.value = null;
+      titleDrag = null;
+      if (commit) saveTitleEdit(edit.id, edit.field, edit.value, edit.offset);
+    }
+    let touchTitleStart;
+    let previousTitleTap;
+    function startTitleTap(event, item) {
+      if (event.pointerType !== 'touch' || !event.isPrimary) return;
+      const field = titleElement(event)?.dataset.cardTitle;
+      touchTitleStart =
+        field && !movingItemId.value
+          ? {
+              pointer: event.pointerId,
+              itemId: item.id,
+              field,
+              x: event.clientX,
+              y: event.clientY,
+              time: event.timeStamp,
+            }
+          : null;
+      if (!touchTitleStart) previousTitleTap = null;
+    }
+    function finishTitleTap(event, item) {
+      const tap = touchTitleStart;
+      if (!tap || tap.pointer !== event.pointerId) return;
+      touchTitleStart = null;
+      const close = (point) => Math.hypot(event.clientX - point.x, event.clientY - point.y) < 24;
+      if (
+        event.type === 'pointercancel' ||
+        tap.itemId !== item.id ||
+        event.timeStamp - tap.time > 400 ||
+        !close(tap)
+      ) {
+        previousTitleTap = null;
+        return;
+      }
+      if (
+        previousTitleTap?.itemId === tap.itemId &&
+        previousTitleTap.field === tap.field &&
+        event.timeStamp - previousTitleTap.time < 450 &&
+        close(previousTitleTap)
+      ) {
+        previousTitleTap = null;
+        if (titleClickTimer !== undefined) clearTimeout(titleClickTimer);
+        openMobileTitleEditor(item, tap.field);
+      } else {
+        previousTitleTap = { ...tap, time: event.timeStamp };
+      }
+    }
+    function openMobileTitleEditor(item, field) {
       selectCard(item.id);
       openCardEditor();
       titleTarget.value = field;
@@ -1734,6 +1867,25 @@ createApp({
       selectedItemId.value = null;
       openCardEditor('edit');
     }
+    function saveTitleEdit(itemId, field, value, displacement) {
+      const item = composition.value?.items.find((entry) => entry.id === itemId);
+      const original = allCards.value.find((card) => card.id === item?.cardId);
+      if (!original) return;
+      const title = String(value ?? '').trim();
+      const offset = titleOffset(displacement);
+      if (title !== String(item.text?.[field] ?? original[field] ?? '')) {
+        const text = { ...item.text };
+        if (title === String(original[field] ?? '')) delete text[field];
+        else text[field] = title;
+        item.text = text;
+      }
+      if (offset !== titleOffset(item.titleOffsets?.[field])) {
+        const offsets = { ...item.titleOffsets };
+        if (offset) offsets[field] = offset;
+        else delete offsets[field];
+        item.titleOffsets = offsets;
+      }
+    }
     // Confirma por separado la creación del disco y la de su tarjeta en la composición.
     function saveCardEditor() {
       if (
@@ -1741,20 +1893,8 @@ createApp({
         editorMode.value === 'edit' &&
         editorContext.value === 'composition'
       ) {
-        const item = composition.value?.items.find((entry) => entry.id === editorSource.value);
-        const original = allCards.value.find((card) => card.id === item?.cardId);
-        if (!original) return;
         const field = titleTarget.value;
-        const title = String(draft.value[field] || '').trim();
-        const offset = titleOffset(titleOffsetDraft.value);
-        const text = { ...item.text };
-        const offsets = { ...item.titleOffsets };
-        if (title === String(original[field] || '')) delete text[field];
-        else text[field] = title;
-        if (offset) offsets[field] = offset;
-        else delete offsets[field];
-        item.text = text;
-        item.titleOffsets = offsets;
+        saveTitleEdit(editorSource.value, field, draft.value[field], titleOffsetDraft.value);
         editorDialog.value = false;
         return;
       }
@@ -2458,6 +2598,8 @@ createApp({
       if (event.touches.length !== 2 || !pinchEnabled.value) return;
       const distance = touchDistance(event.touches);
       if (!distance) return;
+      touchTitleStart = null;
+      previousTitleTap = null;
       gesture = null;
       cancelCardDrag?.();
       const scale = surface === 'composition' ? zoom : printZoom;
@@ -3173,6 +3315,14 @@ createApp({
       titleOffsetDraft,
       titleEditorPreview,
       openTitleEditor,
+      inlineTitle,
+      inlineTitleStyle,
+      finishInlineTitle,
+      startTitleDrag,
+      moveTitleDrag,
+      endTitleDrag,
+      startTitleTap,
+      finishTitleTap,
       focusTitleEditor,
       editorOverflow,
       requestDelete,
