@@ -1470,6 +1470,71 @@ textarea {
 .positioned-label svg {
   pointer-events: none;
 }
+.positioned-label .positioned-svg text[data-card-title] {
+  pointer-events: visiblePainted;
+  cursor: text;
+}
+.positioned-label .positioned-svg .holder-warning text {
+  pointer-events: none;
+}
+.positioned-svg.editing-title-a text[data-card-title='a'],
+.positioned-svg.editing-title-b text[data-card-title='b'] {
+  visibility: hidden;
+}
+.inline-title-editor {
+  position: absolute;
+  z-index: 4;
+  min-width: max(7ch, var(--inline-title-width));
+  width: max-content;
+  max-width: calc(100% - 10px);
+  transform: translate(-50%, -50%);
+  outline: 1px solid #b9553b;
+  border-radius: 2px;
+  background: #fffdf5;
+  color: #213d36;
+}
+.inline-title-editor::before {
+  content: attr(data-title) ' ';
+  display: block;
+  height: 0;
+  padding-inline: 3px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.inline-title-editor input {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  text-align: center;
+}
+.inline-title-editor .inline-title-handle {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #b9553b;
+  border-radius: 2px;
+  background: #fffdf5;
+  color: #733318;
+  font:
+    12px/1 system-ui,
+    sans-serif;
+  cursor: ew-resize;
+  touch-action: none;
+}
 .canvas {
   min-height: 0;
   padding-bottom: 20px;
@@ -1520,6 +1585,78 @@ textarea {
 }
 .settings-release {
   margin-top: 24px;
+}
+.jukebox-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.jukebox-manager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jukebox-manager .composition-select {
+  flex: 1;
+  min-width: 0;
+}
+.holder-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.holder-options legend {
+  margin-bottom: 6px;
+}
+.holder-options label {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px;
+  margin: 0;
+  border: 1px solid #d6dfd8;
+  border-radius: 8px;
+}
+.holder-option-label {
+  grid-column: 1 / -1;
+  text-align: center;
+  white-space: nowrap;
+}
+.holder-option-icon {
+  width: 20px;
+  height: 12px;
+  border: 1px solid currentColor;
+}
+.holder-option-icon.trapezoid {
+  transform: skew(20deg);
+  border-radius: 2px;
+}
+.holder-option-icon.rectangle {
+  border-radius: 3px;
+}
+.holder-option-icon.none {
+  border-style: dotted;
+}
+.settings-section {
+  margin-top: 20px;
+  border-top: 1px solid #d6dfd8;
+  padding-top: 14px;
+}
+.settings-section summary {
+  margin-top: 8px;
+}
+.title-offset-preview svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.record-fields.single-title .record-core {
+  grid-template-columns: minmax(0, 1fr);
 }
 .settings-release summary {
   cursor: pointer;

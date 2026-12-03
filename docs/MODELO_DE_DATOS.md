@@ -12,7 +12,7 @@ colecciones conserva su identificador y las referencias de las composiciones.
 
 ## Composiciones y posiciones
 
-Cada composición tiene identificador, nombre, hojas y `items`. Cada posición
+Cada composición tiene identificador, nombre, hojas, `jukeboxId` e `items`. Cada posición
 conserva su identificador, `cardId`, `page`, `x`, `y` y `appearance`.
 Un disco puede aparecer varias veces o en distintas composiciones.
 
@@ -25,6 +25,8 @@ La edición de Composición usa los cuatro campos habituales para personalizar
 solo esa tarjeta. `items[].text` guarda las diferencias mediante `artistA`,
 `artistB`, `a` y `b`. Restablecer el valor original elimina la diferencia.
 Se mantiene la lectura del campo central `text.artist` de copias de usuario.
+Los desplazamientos horizontales de los títulos se guardan en
+`items[].titleOffsets`, en milímetros y por cara (`a` y `b`).
 
 Eliminar una posición deja el hueco y conserva el disco. Eliminar un disco
 retira sus referencias. Duplicar una tarjeta reutiliza el disco, pero copia
@@ -54,6 +56,11 @@ utilizan el mismo cálculo. Las fuentes locales y sus licencias se incluyen en
 la distribución y se incrustan también en los SVG.
 
 ## Geometría e impresión
+
+`settings.jukeboxes` guarda los perfiles por identificador, nombre, modelo,
+ancho, alto, forma de máscara y margen interior. Al abrir una copia anterior,
+sus ajustes de etiqueta se convierten en el primer perfil y se asignan a las
+composiciones existentes.
 
 Las medidas de etiqueta, papel, márgenes y separación se expresan en milímetros.
 Las posiciones se acoplan a huecos de una cuadrícula. La composición puede

@@ -1,3 +1,10 @@
+# 7.38.0
+
+- Ajustes permite configurar varias jukeboxes y asignar una a cada composición.
+- Las máscaras del portatarjetas pueden ser trapezoidales o rectangulares con un margen configurable.
+- En Composición, haz doble clic en un título para editarlo en la propia tarjeta y arrastrarlo en horizontal. En móvil, el doble toque abre el formulario.
+- Ajustes ofrece una sección de numeración y el historial de versiones completo.
+
 # 7.37.0
 
 - Los discos sin número de selección reciben un código libre al abrir, crear o importar. Las tarjetas ya colocadas muestran el número actualizado. Los códigos existentes se conservan y se avisa de los duplicados.

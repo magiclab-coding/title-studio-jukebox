@@ -179,21 +179,35 @@ try {
         assert.equal(await page.getByLabel('Zoom de composición').inputValue(), '6');
         const viewport = canvas.locator('.composition-viewport');
         const card = viewport.locator('.positioned-label').first();
+        await page
+          .getByText('Discos añadidos a la composición', { exact: true })
+          .waitFor({ state: 'hidden' });
         await card.scrollIntoViewIfNeeded();
         await viewport.evaluate((el) => (el.scrollLeft = 0));
-        const bounds = await card.boundingBox();
-        const x = Math.min(290, bounds.x + bounds.width - 10);
-        const y = Math.round(bounds.y + bounds.height / 2);
+        const { x, y } = await card.evaluate((element) => {
+          const viewport = element.closest('.composition-viewport').getBoundingClientRect();
+          const card = element.getBoundingClientRect();
+          const x = Math.floor(Math.min(viewport.right, card.right, innerWidth) - 12);
+          const top = Math.max(0, viewport.top, card.top);
+          const bottom = Math.min(innerHeight, viewport.bottom, card.bottom);
+          const y = Math.round(top + (bottom - top) / 2);
+          const target = document.elementFromPoint(x, y);
+          if (target?.closest('.positioned-label') !== element || target.closest('.move-handle')) {
+            throw new Error('El gesto debe empezar sobre la tarjeta visible');
+          }
+          return { x, y };
+        });
         const touch = await context.newCDPSession(page);
         await touch.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
           touchPoints: [{ x, y }],
         });
-        for (const distance of [25, 50, 75]) {
+        for (const distance of [20, 40, 60, 80, 100]) {
           await touch.send('Input.dispatchTouchEvent', {
             type: 'touchMove',
             touchPoints: [{ x: x - distance, y }],
           });
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
         }
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await page.waitForFunction(
@@ -388,7 +402,7 @@ try {
         await chooser.getByLabel('Elegir columnas').click();
         assert.equal(await menu.isVisible(), false);
       }
-      await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
+      await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
       const release = page.locator('.settings-release');
       if (width === 360 || width === 1280) {
         const model = page.getByLabel('Modelo de jukebox', { exact: true });
@@ -404,8 +418,9 @@ try {
         await model.selectOption('1455-D');
         assert.equal(await cardWidth.inputValue(), '80');
         assert.equal(await cardHeight.inputValue(), '25');
-        const mask = page.getByRole('checkbox', { name: 'Máscara del portatarjetas' });
+        const mask = page.getByRole('radio', { name: 'Trapezoidal', exact: true });
         await mask.check();
+        await page.getByRole('button', { name: 'Guardar jukebox' }).click();
         await page
           .locator('.panel.settings')
           .screenshot({ path: `.test-artifacts/rockola-ajustes-${width}.png` });
@@ -528,11 +543,12 @@ try {
           );
         }
         await gap.fill(previousGap);
-        await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
-        await mask.uncheck();
+        await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
+        await page.getByRole('radio', { name: 'Sin máscara', exact: true }).check();
         await model.selectOption('');
         await cardWidth.fill(manualSize[0]);
         await cardHeight.fill(manualSize[1]);
+        await page.getByRole('button', { name: 'Guardar jukebox' }).click();
       }
       const { version } = JSON.parse(await readFile('package.json', 'utf8'));
       assert.equal(
@@ -541,6 +557,9 @@ try {
       );
       await release.getByText('Cambios recientes', { exact: true }).click();
       assert.ok(await release.locator('li').first().isVisible());
+      await release.getByText('Ver historial completo', { exact: true }).click();
+      assert.equal(await release.getByRole('heading', { name: /7\.0\.1 ·/ }).count(), 1);
+      await release.getByText('Ver historial completo', { exact: true }).click();
       if (width === 360)
         await release.screenshot({
           path: '.test-artifacts/version-movil.png',
@@ -1628,6 +1647,96 @@ try {
         await editor.locator('.designer-drawing svg text').first().getAttribute('font-family'),
         'Courier Prime',
       );
+      await editor.getByRole('button', { name: 'Cerrar editor de plantilla', exact: true }).click();
+      await editor.waitFor({ state: 'detached' });
+      if (width === 360 || width === 1280) {
+        await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
+        await page.getByRole('button', { name: 'Nueva jukebox', exact: true }).click();
+        await page.getByLabel('Nombre de la jukebox').fill('Jukebox rectangular');
+        await page.getByLabel('Ancho de la etiqueta · mm').fill('70');
+        await page.getByLabel('Alto de la etiqueta · mm').fill('30');
+        await page.getByRole('radio', { name: 'Rectangular', exact: true }).check();
+        const margin = page.getByLabel('Margen interior por lado · mm');
+        assert.equal(await margin.inputValue(), '4');
+        await margin.fill('5');
+        await page.getByRole('button', { name: 'Guardar jukebox', exact: true }).click();
+        await page.locator('.panel.settings').screenshot({
+          path: `.test-artifacts/perfiles-jukebox-${width}.png`,
+          animations: 'disabled',
+          style: '.v-snackbar { visibility: hidden }',
+        });
+        await rail.getByRole('button', { name: /Composici[oó]n/ }).click();
+        await page.getByRole('button', { name: 'Nueva composición', exact: true }).click();
+        await page
+          .getByLabel('Jukebox para la nueva composición')
+          .selectOption({ label: 'Jukebox rectangular' });
+        await page.getByRole('button', { name: 'Crear composición', exact: true }).click();
+        const profile = page.getByLabel('Jukebox de la composición');
+        assert.equal(await profile.locator('option:checked').textContent(), 'Jukebox rectangular');
+        await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
+        await page.locator('.picker-list input:not(:disabled)').first().check();
+        await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
+        const placed = page.locator('.composition-viewport .positioned-svg').first();
+        await placed.locator('[data-holder-outline]').waitFor();
+        assert.equal(await placed.locator('svg').first().getAttribute('width'), '70mm');
+        assert.match(await placed.locator('[data-holder-outline]').getAttribute('d'), /Q/);
+        await page.getByLabel('Zoom de composición').selectOption('1.5');
+        await page.locator('.composition-manager').screenshot({
+          path: `.test-artifacts/jukebox-en-composicion-${width}.png`,
+        });
+        const title = placed.locator('text[data-card-title="a"]').first();
+        if (width === 1280) {
+          await page.getByLabel('Zoom de composición').selectOption('3');
+          await title.dblclick({ timeout: 8000 });
+          const edit = page.getByLabel('Editar título cara A', { exact: true });
+          assert.ok(await edit.evaluate((input) => document.activeElement === input));
+          assert.equal(await page.locator('.card-form-modal').count(), 0);
+          await edit.fill('Título de prueba');
+          const handle = page.getByRole('button', { name: 'Arrastrar el título en horizontal' });
+          const grip = await handle.boundingBox();
+          const before = await edit.boundingBox();
+          const dx = ((await placed.boundingBox()).width * 2) / 70;
+          await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(grip.x + grip.width / 2 + dx, grip.y + grip.height / 2 + 20);
+          await page.mouse.up();
+          const after = await edit.boundingBox();
+          assert.ok(after.x > before.x);
+          assert.equal(after.y, before.y);
+          assert.ok(await edit.evaluate((input) => document.activeElement === input));
+          await placed
+            .locator('..')
+            .screenshot({ path: '.test-artifacts/titulo-en-tarjeta-1280.png' });
+          await edit.press('Enter');
+          const savedTitle = await page.evaluate(() => {
+            const state = JSON.parse(localStorage.getItem('title-studio-v3'));
+            const item = state.compositions.find((c) => c.id === state.activeComposition).items[0];
+            const original = state.collections
+              .flatMap((c) => c.cards)
+              .find((c) => c.id === item.cardId);
+            return { text: item.text.a, offset: item.titleOffsets.a, original: original.a };
+          });
+          assert.equal(savedTitle.text, 'Título de prueba');
+          assert.equal(savedTitle.offset, 2);
+          assert.notEqual(savedTitle.original, savedTitle.text);
+          await title.dblclick({ timeout: 8000 });
+          await edit.fill('No guardar este cambio');
+          await edit.press('Escape');
+          assert.equal(await edit.count(), 0);
+          assert.match(await title.textContent(), /Título de prueba/);
+        } else {
+          await title.tap({ timeout: 8000 });
+          await title.tap({ timeout: 8000 });
+          const dialog = page.locator('.card-form-modal');
+          const song = dialog.getByLabel('Canción A', { exact: true });
+          await song.fill('Título desde móvil');
+          assert.equal(await dialog.getByLabel('Canción B', { exact: true }).count(), 0);
+          await dialog.getByLabel('Desplazamiento horizontal · mm').fill('-1');
+          await dialog.screenshot({ path: '.test-artifacts/titulo-doble-toque-360.png' });
+          await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+          assert.match(await title.textContent(), /Título desde móvil/);
+        }
+      }
       assert.deepEqual(errors, [], 'Sin errores de ejecución Vue');
       console.log(
         `PASS: editor real, importación, historial, guardado y medidas a ${width} px (${((performance.now() - start) / 1000).toFixed(1)} s)`,
