@@ -15,7 +15,7 @@ Aplicación para organizar discos de vinilo y diseñar sus etiquetas de jukebox.
 - Descargar un PDF a escala 1:1 con texto seleccionable y fuentes incrustadas.
 
 En **Ajustes del proyecto → Modelo de jukebox**, el perfil Rock-Ola 1455-D
-aplica 80,2 × 25,2 mm. Los otros perfiles Rock-Ola usan las mismas medidas
+aplica 80 × 25 mm. Los otros perfiles Rock-Ola usan las mismas medidas
 como referencia hasta comprobar el encaje en su portatarjetas. Para cambiar
 el ancho y el alto manualmente, elige **Medidas personalizadas**.
 
@@ -23,12 +23,14 @@ el ancho y el alto manualmente, elige **Medidas personalizadas**.
 portatarjetas** dibuja la abertura en naranja fino y atenúa el exterior. Un punto
 rojo en la esquina inferior izquierda señala títulos o artistas que quedarían
 ocultos. En **Impresión**, la abertura naranja es una guía exclusiva de la vista
-previa. Con separación de 0 mm y marcas de corte activadas, las crucetas
-aparecen en las uniones de cuatro tarjetas y se incluyen en el PDF.
+previa. Con separación de 0 mm, **Crucetas** marca todos los vértices de la
+cuadrícula, incluidos los huecos vacíos. La opción es independiente de las
+marcas de centrado y corte y se aplica a la vista previa y al PDF.
 
 En pantallas grandes, usa la rueda del ratón para ampliar o reducir la hoja y
 arrastra con el botón central para desplazarla en **Composición** e **Impresión**.
-En móvil, puedes cambiar el zoom con dos dedos.
+En Composición, el zoom llega al 600 %. En móvil, desliza con un dedo para mover
+la hoja en ambos ejes y usa dos dedos para cambiar el zoom.
 
 El editor de capas muestra X, Y, ancho y alto en milímetros según las medidas
 de la tarjeta. El marco marca la caja completa de la capa. Con el lienzo

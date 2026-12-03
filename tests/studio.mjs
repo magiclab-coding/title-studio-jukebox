@@ -120,22 +120,15 @@ for (const job of [compositionJob, collectionJob]) {
 }
 assert.equal(context.StudioPDF.marks(collectionJob.s, collectionJob.dims, []).length, 0);
 const printGeometry = context.StudioPDF;
-const adjoining = [
-  { x: 20, y: 10 },
-  { x: 96, y: 10 },
-  { x: 20, y: 48 },
-  { x: 96, y: 48 },
-];
-const cross = (cards, gap) =>
-  Array.from(printGeometry.marks({ width: 76, height: 38, gap }, [210, 297], cards))
-    .filter(([x, y, x2, y2]) => x >= 90 && x2 <= 100 && y >= 45 && y2 <= 51)
-    .map((mark) => Array.from(mark));
-assert.deepEqual(cross(adjoining, 0), [
-  [94.75, 48, 97.25, 48],
-  [96, 46.75, 96, 49.25],
-]);
-assert.deepEqual(cross(adjoining.slice(0, 3), 0), []);
-assert.deepEqual(cross(adjoining, 1), []);
+const crossSettings = { width: 80, height: 25, margin: 10, gap: 0, guides: false, crosses: true };
+const crossPaper = [210, 297];
+const crosses = printGeometry.marks(crossSettings, crossPaper, []);
+assert.equal(crosses.length, 3 * 12 * 2);
+assert.equal(new Set(crosses.map(String)).size, crosses.length);
+assert.deepEqual(Array.from(crosses[0]), [23.75, 10, 26.25, 10]);
+assert.deepEqual(Array.from(crosses.at(-1)), [185, 283.75, 185, 286.25]);
+assert.equal(printGeometry.marks({ ...crossSettings, crosses: false }, crossPaper, []).length, 0);
+assert.equal(printGeometry.marks({ ...crossSettings, gap: 1 }, crossPaper, []).length, 0);
 for (const gap of [0, 3, 4, 8]) {
   const settings = { width: 76, height: 38, gap, bleed: true };
   const dims = [210, 297];
@@ -199,10 +192,23 @@ const scoped = {
 app.pendingBackup.value = scoped;
 app.loadBackup();
 await nextTick();
+assert.equal(
+  app.compositions.value.length,
+  1,
+  'Una copia parcial no introduce selecciones repetidas',
+);
+scoped.cards[0].number = '';
+scoped.cards[1].number = 'A7';
+app.loadBackup();
+await nextTick();
 assert.equal(app.compositions.value.length, 2);
 assert.equal(app.cards.value.length, 8);
 assert.notEqual(app.composition.value.items[0].cardId, originalId);
 assert.equal(app.compositionCards.value.length, 2);
+assert.deepEqual(Array.from(app.compositionCards.value, (card) => card.number).sort(), [
+  'A7',
+  'A8',
+]);
 app.newCollection();
 app.groupName.value = 'Otros discos';
 app.saveGroup();
@@ -212,7 +218,7 @@ assert.equal(app.collections.value.length, 2);
 // --- Importación extensa y paginación ---
 app.pasted.value =
   'Artista;Cara A;Cara B;Selección\n' +
-  Array.from({ length: 1000 }, (_, i) => `Artista ${i};Canción ${i};B;A${i}`).join('\n');
+  Array.from({ length: 1000 }, (_, i) => `Artista ${i};Canción ${i};B;B${i}`).join('\n');
 app.parsePasted();
 assert.equal(app.importRows.value.length, 1000);
 app.commitImport();

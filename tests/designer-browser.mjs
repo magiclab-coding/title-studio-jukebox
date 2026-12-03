@@ -145,6 +145,20 @@ try {
           '.composition-pages',
           '--zoom',
         );
+        await zoom.selectOption('5');
+        const viewport = canvas.locator('.composition-viewport');
+        await viewport.scrollIntoViewIfNeeded();
+        await viewport.hover();
+        await page.mouse.wheel(0, -1800);
+        await page.waitForFunction(
+          () =>
+            document.querySelector('.composition-pages').style.getPropertyValue('--zoom') === '6',
+        );
+        await card.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: '.test-artifacts/composicion-zoom-600.png',
+          style: '.v-snackbar { visibility: hidden }',
+        });
       }
       if (width === 360) {
         const canvas = page.locator('.canvas.pinch-surface');
@@ -163,6 +177,39 @@ try {
         );
         await pinch(canvas, 300);
         assert.equal(await page.getByLabel('Zoom de composición').inputValue(), '6');
+        const viewport = canvas.locator('.composition-viewport');
+        const card = viewport.locator('.positioned-label').first();
+        await card.scrollIntoViewIfNeeded();
+        await viewport.evaluate((el) => (el.scrollLeft = 0));
+        const bounds = await card.boundingBox();
+        const x = Math.min(290, bounds.x + bounds.width - 10);
+        const y = Math.round(bounds.y + bounds.height / 2);
+        const touch = await context.newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y }],
+        });
+        for (const distance of [25, 50, 75]) {
+          await touch.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: x - distance, y }],
+          });
+        }
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForFunction(
+          () => document.querySelector('.composition-viewport').scrollLeft > 30,
+        );
+        await card.evaluate((element) => {
+          const viewport = element.closest('.composition-viewport');
+          const cardBounds = element.getBoundingClientRect();
+          const viewportBounds = viewport.getBoundingClientRect();
+          viewport.scrollLeft +=
+            cardBounds.left + cardBounds.width / 2 - viewportBounds.left - viewportBounds.width / 2;
+        });
+        await page.screenshot({
+          path: '.test-artifacts/composicion-desplazamiento-movil.png',
+          style: '.v-snackbar { visibility: hidden }',
+        });
         await pinch(canvas, 3);
         assert.equal(
           await canvas
@@ -355,8 +402,8 @@ try {
             .isVisible(),
         );
         await model.selectOption('1455-D');
-        assert.equal(await cardWidth.inputValue(), '80.2');
-        assert.equal(await cardHeight.inputValue(), '25.2');
+        assert.equal(await cardWidth.inputValue(), '80');
+        assert.equal(await cardHeight.inputValue(), '25');
         const mask = page.getByRole('checkbox', { name: 'Máscara del portatarjetas' });
         await mask.check();
         await page
@@ -440,25 +487,36 @@ try {
         const gap = page.getByLabel('Separación · mm');
         const previousGap = await gap.inputValue();
         await gap.fill('0');
-        const cutY = +(Number(await page.getByLabel('Margen · mm').inputValue()) + 25.2).toFixed(5);
+        const cutY = Number(await page.getByLabel('Margen · mm').inputValue()) + 25;
         const cross = page.locator(
           `.print-marks line[x1="103.75"][x2="106.25"][y1="${cutY}"][y2="${cutY}"]`,
         );
         await cross.waitFor({ state: 'attached' });
         const guides = page.getByRole('checkbox', { name: 'Marcas de centrado y corte' });
         await guides.uncheck();
+        assert.equal(await cross.count(), 1);
+        const crosses = page.getByRole('checkbox', { name: 'Crucetas', exact: true });
+        await crosses.uncheck();
         assert.equal(await cross.count(), 0);
+        await crosses.check();
         await guides.check();
         await page.locator('.paper-sheet').screenshot({
           path: `.test-artifacts/crucetas-impresion-${width}.png`,
         });
+        if (width === 1280) {
+          await crosses.scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: '.test-artifacts/crucetas-controles-impresion.png',
+            style: '.v-snackbar { visibility: hidden }',
+          });
+        }
         if (width === 360) {
           const downloaded = page.waitForEvent('download');
           await page.getByRole('button', { name: /Descargar PDF · 1:1/ }).click();
           const pdf = await downloaded;
           const bytes = await readFile(await pdf.path());
           const drawing = pdfCommands(bytes);
-          assert.ok(drawing.includes(`${pt(80.2)} ${pt(25.2)} re`));
+          assert.ok(drawing.includes(`${pt(80)} ${pt(25)} re`));
           assert.ok(drawing.includes(`${pt(103.75)} ${pt(cutY)} m\n${pt(106.25)} ${pt(cutY)} l`));
           assert.ok(!drawing.includes('0.862745 0.478431 0.141176'));
           await writeFile('.test-artifacts/rockola-impresion.pdf', bytes);
