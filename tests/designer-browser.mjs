@@ -102,7 +102,11 @@ try {
         const zoom = page.getByLabel('Zoom de composición');
         await zoom.selectOption('0.65');
         await pinch(canvas, 100);
-        assert.equal(await zoom.inputValue(), '0.65', 'El escritorio ignora el pellizco');
+        assert.ok(
+          Number(await zoom.inputValue()) > 0.65,
+          'El escritorio admite el pellizco táctil',
+        );
+        await zoom.selectOption('0.65');
         await page.getByRole('button', { name: 'Ampliar composición', exact: true }).click();
         assert.equal(await zoom.inputValue(), '0.75');
         await zoom.selectOption('0.65');
@@ -536,11 +540,15 @@ try {
           assert.ok(!drawing.includes('0.862745 0.478431 0.141176'));
           await writeFile('.test-artifacts/rockola-impresion.pdf', bytes);
         } else {
-          await checkMouseNavigation(
-            page.locator('.print-sheet-viewport'),
-            '.paper-sheet',
-            '--preview-zoom',
-          );
+          const viewport = page.locator('.print-sheet-viewport');
+          await checkMouseNavigation(viewport, '.paper-sheet', '--preview-zoom');
+          const previewZoom = () =>
+            viewport
+              .locator('.paper-sheet')
+              .evaluate((sheet) => Number(sheet.style.getPropertyValue('--preview-zoom')));
+          const beforePinch = await previewZoom();
+          await pinch(viewport, 25);
+          assert.ok((await previewZoom()) < beforePinch);
         }
         await gap.fill(previousGap);
         await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
@@ -1685,6 +1693,7 @@ try {
           path: `.test-artifacts/jukebox-en-composicion-${width}.png`,
         });
         const title = placed.locator('text[data-card-title="a"]').first();
+        const artist = placed.locator('text[data-card-title="artistCenter"]').first();
         if (width === 1280) {
           await page.getByLabel('Zoom de composición').selectOption('3');
           await title.dblclick({ timeout: 8000 });
@@ -1724,6 +1733,23 @@ try {
           await edit.press('Escape');
           assert.equal(await edit.count(), 0);
           assert.match(await title.textContent(), /Título de prueba/);
+          await artist.dblclick({ timeout: 8000 });
+          const artistEdit = page.getByLabel('Editar artista central', { exact: true });
+          await artistEdit.fill('Artista para esta tarjeta');
+          await placed
+            .locator('..')
+            .screenshot({ path: '.test-artifacts/artista-en-tarjeta-1280.png' });
+          await artistEdit.press('Enter');
+          assert.match(await artist.textContent(), /Artista para esta tarjeta/);
+          const savedArtist = await page.evaluate(() => {
+            const state = JSON.parse(localStorage.getItem('title-studio-v3'));
+            const item = state.compositions.find((c) => c.id === state.activeComposition).items[0];
+            const original = state.collections
+              .flatMap((c) => c.cards)
+              .find((c) => c.id === item.cardId);
+            return { printed: item.text.artistCenter, original: original.artist };
+          });
+          assert.notEqual(savedArtist.printed, savedArtist.original);
         } else {
           await title.tap({ timeout: 8000 });
           await title.tap({ timeout: 8000 });
@@ -1731,10 +1757,21 @@ try {
           const song = dialog.getByLabel('Canción A', { exact: true });
           await song.fill('Título desde móvil');
           assert.equal(await dialog.getByLabel('Canción B', { exact: true }).count(), 0);
-          await dialog.getByLabel('Desplazamiento horizontal · mm').fill('-1');
+          const slider = dialog.getByRole('slider', { name: 'Desplazamiento horizontal · mm' });
+          assert.equal(await dialog.locator('output').textContent(), '0');
+          assert.equal(await slider.inputValue(), '0');
+          await slider.fill('-1');
+          assert.equal(await dialog.locator('output').textContent(), '-1');
+          await slider.fill('2');
+          assert.equal(await dialog.locator('output').textContent(), '+2');
           await dialog.screenshot({ path: '.test-artifacts/titulo-doble-toque-360.png' });
           await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
           assert.match(await title.textContent(), /Título desde móvil/);
+          await artist.tap({ timeout: 8000 });
+          await artist.tap({ timeout: 8000 });
+          await dialog.getByLabel('Artista central', { exact: true }).fill('Artista móvil');
+          await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+          assert.match(await artist.textContent(), /Artista móvil/);
         }
       }
       assert.deepEqual(errors, [], 'Sin errores de ejecución Vue');
