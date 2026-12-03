@@ -1489,6 +1489,7 @@ textarea {
 .holder-warning-note {
   color: #a32135;
 }
+.composition-viewport,
 .print-sheet-viewport {
   overflow: auto;
 }
@@ -2441,9 +2442,6 @@ label select {
     font-size: 10px;
     line-height: 1.5;
   }
-  .positioned-label {
-    touch-action: pan-y;
-  }
   .positioned-label.dragging {
     touch-action: none;
   }
@@ -2665,7 +2663,7 @@ label select {
   cursor: grab;
 }
 .positioned-label {
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 .positioned-label.dragging {
   touch-action: none;

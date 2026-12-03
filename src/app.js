@@ -227,6 +227,43 @@ const columns = [
   { key: 'year', label: 'Año' },
 ];
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random();
+const selectionText = (value) => String(value ?? '').trim();
+const selectionKey = (value) => selectionText(value).toUpperCase();
+function selectionAllocator(records) {
+  const reserved = new Set(records.map((record) => selectionKey(record.number)));
+  let next = 1;
+  return () => {
+    while (reserved.has('A' + next)) next++;
+    const number = 'A' + next++;
+    reserved.add(number);
+    return number;
+  };
+}
+function fillMissingSelections(records, existing = []) {
+  // Reserva también los números explícitos que aparecen más adelante en el lote.
+  const allocate = selectionAllocator([...existing, ...records]);
+  let changed = false;
+  for (const record of records) {
+    if (selectionKey(record.number)) continue;
+    record.number = allocate();
+    changed = true;
+  }
+  return changed;
+}
+function selectionConflict(number, record) {
+  return `La selección ${number} ya está asignada a ${record.artist || record.a || 'otro disco'}.`;
+}
+function prepareImportedSelections(records, existing) {
+  const owners = new Map(existing.map((record) => [selectionKey(record.number), record]));
+  for (const record of records) {
+    const key = selectionKey(record.number);
+    if (!key) continue;
+    if (owners.has(key))
+      throw Error(selectionConflict(selectionText(record.number), owners.get(key)));
+    owners.set(key, record);
+  }
+  fillMissingSelections(records, existing);
+}
 // Completa los campos y conserva los nombres de estilo de las copias antiguas.
 const normalize = (c) => {
   const style =
@@ -238,7 +275,6 @@ const normalize = (c) => {
     artist: '',
     a: '',
     b: '',
-    number: '',
     artistB: '',
     category: 'HIT TUNES',
     label: '',
@@ -252,6 +288,7 @@ const normalize = (c) => {
     showMeta: false,
     ...c,
     style,
+    number: selectionText(c.number),
     rpm: c.rpm || '45 RPM',
     artist: parts[0],
     artistB: c.artistB || parts.slice(1).join(' / '),
@@ -436,7 +473,7 @@ const rockOlaModels = [
   '1475 (Tempo I)',
   '1475ST (Tempo I)',
 ];
-const rockOlaSize = { width: 80.2, height: 25.2 };
+const rockOlaSize = { width: 80, height: 25 };
 // Contorno amarillo del SVG de referencia, en su viewBox original.
 const rockOlaOpening =
   'M483.21 30.69c-3.5,-5.99 -9.16,-9.67 -16.23,-9.67l-404.93 0c-10.18,0 -18.44,8.26 -18.44,18.44 0,4.19 1.11,6.83 3.14,10.29l60.37 103.35c4.1,7.02 8,11.75 17.19,11.75l405.3 0c10.18,0 18.44,-8.26 18.44,-18.44 0,-4.06 -1.32,-7.96 -3.77,-11.18l-61.06 -104.54z';
@@ -450,7 +487,7 @@ function makeSvg(card, settings, holderView) {
   if (!composition && holderView !== 'print-preview') return svg;
   const bottom = (300 * settings.height) / settings.width;
   const edge = composition
-    ? `<rect data-card-edge="" width="300" height="${bottom}" fill="none" stroke="#9ca39f" stroke-width="2" vector-effect="non-scaling-stroke" aria-hidden="true"/>`
+    ? `<rect data-card-edge="" width="300" height="${bottom}" fill="none" stroke="#9ca39f" stroke-width="0.75" vector-effect="non-scaling-stroke" aria-hidden="true"/>`
     : '';
   if (!holderMaskActive(settings)) return svg.slice(0, -6) + edge + '</svg>';
   const transform = `scale(${300 / 591.54} ${bottom / 185.87})`;
@@ -734,6 +771,7 @@ createApp({
       margin: 10,
       gap: 4,
       guides: true,
+      crosses: true,
       bleed: false,
       ...saved?.settings,
     });
@@ -751,6 +789,7 @@ createApp({
       compositions.value.find((c) => c.id === activeComposition.value),
     );
     const allCards = computed(() => collections.value.flatMap((c) => c.cards));
+    const assignedSelectionsOnLoad = fillMissingSelections(allCards.value);
     // Los colores propios forman parte de los ajustes y de las copias JSON.
     // Solo estándares y colores guardados: los tonos de las tarjetas no llenan el menú.
     // Las paletas antiguas se guardaban de más reciente a más antigua.
@@ -831,18 +870,8 @@ createApp({
     );
     const pinchEnabled = ref(mobileTouch?.matches || false);
     const minZoom = 0.65;
-    const maxZoom = computed(() => (pinchEnabled.value ? 6 : 3));
-    const zoomOptions = computed(() => [
-      0.65,
-      0.75,
-      1,
-      1.25,
-      1.5,
-      2,
-      2.5,
-      3,
-      ...(pinchEnabled.value ? [4, 5, 6] : []),
-    ]);
+    const maxZoom = 6;
+    const zoomOptions = [0.65, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6];
     const selected = ref(saved?.ui?.selected || cards.value[0]?.id),
       view = ref(
         ['compose', 'collection', 'templates', 'print', 'transfer', 'settings'].includes(
@@ -853,7 +882,7 @@ createApp({
       ),
       drawer = ref(false),
       mode = ref(saved?.ui?.mode === 'single' ? 'single' : 'grid'),
-      zoom = ref(Math.max(minZoom, Math.min(maxZoom.value, Number(saved?.ui?.zoom) || 1))),
+      zoom = ref(Math.max(minZoom, Math.min(maxZoom, Number(saved?.ui?.zoom) || 1))),
       query = ref(''),
       templateFilter = ref('Todos'),
       saveStatus = ref('Todo guardado'),
@@ -917,6 +946,45 @@ createApp({
       message.value = m;
       snackbar.value = true;
     };
+    function reportRepeatedSelections() {
+      const groups = new Map();
+      for (const record of allCards.value) {
+        const key = selectionKey(record.number);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(record);
+      }
+      const repeated = [...groups.values()].filter((group) => group.length > 1);
+      if (!repeated.length) return false;
+      const examples = repeated
+        .slice(0, 3)
+        .map(
+          (group) =>
+            group[0].number +
+            ' (' +
+            group.map((record) => record.artist || record.a).join(', ') +
+            ')',
+        );
+      const remaining = repeated.length - examples.length;
+      notify(
+        'Selecciones repetidas: ' + examples.join(' · ') + (remaining ? ' · +' + remaining : ''),
+      );
+      return true;
+    }
+    function resolveSelection(value, original) {
+      const number =
+        selectionText(value) || original?.number || selectionAllocator(allCards.value)();
+      const key = selectionKey(number);
+      if (original && key === selectionKey(original.number)) return number;
+      const conflict = allCards.value.find((record) => selectionKey(record.number) === key);
+      if (!conflict) return number;
+      notify(selectionConflict(number, conflict));
+      return null;
+    }
+    function editSelection(record, event) {
+      const number = resolveSelection(event.target.value, record);
+      if (number !== null) record.number = number;
+      event.target.value = record.number;
+    }
     // Durante el arrastre se guarda el estado, sin crear un paso de deshacer por píxel.
     watch(
       [
@@ -951,8 +1019,9 @@ createApp({
           notify('No se pudo guardar. Descarga una copia JSON.');
         }
       },
-      { deep: true },
+      { deep: true, immediate: assignedSelectionsOnLoad },
     );
+    reportRepeatedSelections();
     watch(activeCollection, () => {
       if (view.value === 'collection') {
         selected.value = cards.value[0]?.id;
@@ -972,12 +1041,14 @@ createApp({
         ...group,
         cards: group.cards.map(normalize),
       }));
+      fillMissingSelections(allCards.value);
       compositions.value = s.compositions || [];
       migrateCompositions();
       selectedItemId.value = null;
       activeCollection.value = s.activeCollection || s.collections[0].id;
       activeComposition.value = s.activeComposition || compositions.value[0]?.id;
       settings.value = { ...settings.value, ...s.settings };
+      migrateRockOlaGrid(compositions.value);
       printSource.value = ['collection', 'composition', 'selected'].includes(s.printSource)
         ? s.printSource
         : 'collection';
@@ -995,7 +1066,7 @@ createApp({
           view.value = s.ui.view;
         mode.value = s.ui.mode === 'single' ? 'single' : 'grid';
         composePage.value = Math.max(0, Number(s.ui.composePage) || 0);
-        zoom.value = Math.max(0.65, Math.min(3, Number(s.ui.zoom) || 1));
+        zoom.value = Math.max(minZoom, Math.min(maxZoom, Number(s.ui.zoom) || 1));
         if ([25, 50, 100].includes(s.ui.pageSize)) pageSize.value = s.ui.pageSize;
       }
       Vue.nextTick(() => (hydrating = false));
@@ -1446,7 +1517,7 @@ createApp({
       destinationCollection.value = activeCollection.value;
       editorMode.value = 'create';
       draft.value = normalize({
-        number: 'A' + (cards.value.length + 1),
+        number: selectionAllocator(allCards.value)(),
         style: current.value.style,
       });
       editorDialog.value = true;
@@ -1457,7 +1528,7 @@ createApp({
       editorMode.value = 'create';
       insertMode.value = 'new';
       destinationCollection.value = activeCollection.value;
-      draft.value = normalize({ number: 'A' + (cards.value.length + 1) });
+      draft.value = normalize({ number: selectionAllocator(allCards.value)() });
       selectedItemId.value = null;
       editorDialog.value = true;
     }
@@ -1477,7 +1548,9 @@ createApp({
       if (editorMode.value === 'create' && editorContext.value === 'discs') {
         const owner = collections.value.find((c) => c.id === destinationCollection.value);
         if (!owner) return;
-        const card = normalize({ ...draft.value, id: uid() });
+        const number = resolveSelection(draft.value.number);
+        if (number === null) return;
+        const card = normalize({ ...draft.value, id: uid(), number });
         owner.cards.push(card);
         selected.value = card.id;
         editorDialog.value = false;
@@ -1503,7 +1576,9 @@ createApp({
         else {
           const owner = collections.value.find((c) => c.id === destinationCollection.value);
           if (!owner) return;
-          c = normalize({ ...draft.value, id: uid() });
+          const number = resolveSelection(draft.value.number);
+          if (number === null) return;
+          c = normalize({ ...draft.value, id: uid(), number });
           owner.cards.push(c);
         }
         const item = {
@@ -1536,6 +1611,9 @@ createApp({
         const item = composition.value?.items.find((i) => i.id === editorSource.value),
           original = allCards.value.find((c) => c.id === (item?.cardId || editorSource.value));
         if (!original) return;
+        const number = resolveSelection(draft.value.number, original);
+        if (number === null) return;
+        draft.value.number = number;
         if (item && editorContext.value === 'composition') {
           // Solo se guardan diferencias de esta tarjeta; los originales siguen en Discos.
           const keys = { artist: 'artistA', artistB: 'artistB', a: 'a', b: 'b' };
@@ -1809,6 +1887,26 @@ createApp({
         rows: Math.max(1, printRows.value),
       };
     };
+    function remapGrid(compositions, { width, height, margin, gap, cols, rows }) {
+      for (const composition of compositions) {
+        for (const item of composition.items) {
+          const index =
+            (item.page || 0) * cols * rows +
+            Math.round((item.y - margin) / (height + gap)) * cols +
+            Math.round((item.x - margin) / (width + gap));
+          Object.assign(item, slotPosition(Math.max(0, index)));
+        }
+      }
+    }
+    function migrateRockOlaGrid(compositions) {
+      const { jukeboxModel, width, height } = settings.value;
+      if (!rockOlaModels.includes(jukeboxModel)) return;
+      if (width === rockOlaSize.width && height === rockOlaSize.height) return;
+      const previous = gridLayout();
+      Object.assign(settings.value, rockOlaSize);
+      if (previous.width > 0 && previous.height > 0) remapGrid(compositions, previous);
+    }
+    migrateRockOlaGrid(compositions.value);
     let lastGrid = gridLayout();
     watch(
       [
@@ -1822,18 +1920,7 @@ createApp({
       () => {
         const next = gridLayout();
         if (next.width >= 25 && next.height >= 12 && next.margin >= 0 && next.gap >= 0) {
-          if (!hydrating) {
-            const { width, height, margin, gap, cols, rows } = lastGrid;
-            for (const c of compositions.value) {
-              for (const i of c.items) {
-                const index =
-                  (i.page || 0) * cols * rows +
-                  Math.round((i.y - margin) / (height + gap)) * cols +
-                  Math.round((i.x - margin) / (width + gap));
-                Object.assign(i, slotPosition(Math.max(0, index)));
-              }
-            }
-          }
+          if (!hydrating) remapGrid(compositions.value, lastGrid);
           lastGrid = next;
         }
         printPage.value = 1;
@@ -1865,8 +1952,6 @@ createApp({
       Vue.onMounted(() => {
         const measure = () => {
           pinchEnabled.value = mobileTouch?.matches || false;
-          if (zoom.value > maxZoom.value) zoom.value = maxZoom.value;
-          if (printZoom.value > maxZoom.value) printZoom.value = maxZoom.value;
           workspaceWidth.value =
             document.querySelector('.canvas')?.clientWidth ||
             document.querySelector('main')?.clientWidth ||
@@ -1892,7 +1977,7 @@ createApp({
     const compositionOffset = computed(() => horizontalOffset(Math.max(1, printCols.value)));
     const printOffset = computed(() =>
       horizontalOffset(
-        printSource.value === 'composition'
+        printSource.value === 'composition' || settings.value.gap === 0
           ? Math.max(1, printCols.value)
           : Math.max(1, Math.min(printCols.value, printCards.value.length)),
       ),
@@ -2117,7 +2202,8 @@ createApp({
       const scale = surface === 'composition' ? zoom : printZoom;
       const old = scale.value;
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1);
-      const next = Math.max(minZoom, Math.min(maxZoom.value, old * Math.exp(-delta * 0.002)));
+      const limit = surface === 'composition' ? maxZoom : 3;
+      const next = Math.max(minZoom, Math.min(limit, old * Math.exp(-delta * 0.002)));
       if (next === old) return;
       const { left, top } = artwork.getBoundingClientRect();
       const x = event.clientX - left;
@@ -2170,7 +2256,7 @@ createApp({
       if (event.cancelable) event.preventDefault();
       pinch.scale.value = Math.max(
         minZoom,
-        Math.min(maxZoom.value, pinch.initial * (touchDistance(event.touches) / pinch.distance)),
+        Math.min(maxZoom, pinch.initial * (touchDistance(event.touches) / pinch.distance)),
       );
     }
     function endPinch(event) {
@@ -2426,6 +2512,12 @@ createApp({
         notify('No hay filas con datos.');
         return;
       }
+      try {
+        prepareImportedSelections(rows, allCards.value);
+      } catch (error) {
+        notify(error.message);
+        return;
+      }
       cards.value.push(...rows);
       selected.value = rows[0].id;
       importRows.value = [];
@@ -2512,6 +2604,7 @@ createApp({
           restore(s);
         } else if (s.kind === 'settings') {
           settings.value = { ...settings.value, ...s.settings };
+          migrateRockOlaGrid([]);
         } else if (s.kind === 'composition') {
           // Una copia parcial remapea referencias para evitar colisiones con los discos existentes.
           const idmap = new Map();
@@ -2520,6 +2613,7 @@ createApp({
             idmap.set(c.id, n.id);
             return n;
           });
+          prepareImportedSelections(imported, allCards.value);
           cards.value.push(...imported);
           const c = {
             ...s.composition,
@@ -2536,6 +2630,7 @@ createApp({
               .filter((i) => i.cardId),
           };
           settings.value = { ...settings.value, ...s.settings };
+          migrateRockOlaGrid([c]);
           compositions.value.push(c);
           activeComposition.value = c.id;
         } else {
@@ -2545,11 +2640,12 @@ createApp({
             name: old.name,
             cards: old.cards.map((c) => normalize({ ...c, id: uid() })),
           };
+          prepareImportedSelections(c.cards, allCards.value);
           collections.value.push(c);
           activeCollection.value = c.id;
         }
         pendingBackup.value = null;
-        notify('Copia cargada.');
+        if (!reportRepeatedSelections()) notify('Copia cargada.');
       } catch (e) {
         notify(e.message);
       } finally {
@@ -2624,7 +2720,7 @@ createApp({
     );
     const printMarks = computed(() => {
       const s = settings.value;
-      return s.guides ? StudioPDF.marks(s, dimensions.value, previewPageItems.value) : [];
+      return validPrint.value ? StudioPDF.marks(s, dimensions.value, previewPageItems.value) : [];
     });
     const printBleeds = computed(() =>
       StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
@@ -2754,6 +2850,7 @@ createApp({
       pickAllResults,
       openNewDisc,
       editDisc,
+      editSelection,
       editorContext,
       composePage,
       deleteSheetDialog,
@@ -2997,7 +3094,11 @@ createApp({
         notify('Estilo aplicado a esta composición');
       },
       renumber: () => {
-        cards.value.forEach((c, i) => (c.number = 'A' + (i + 1)));
+        const others = collections.value
+          .filter((group) => group.id !== activeCollection.value)
+          .flatMap((group) => group.cards);
+        const allocate = selectionAllocator(others);
+        cards.value.forEach((card) => (card.number = allocate()));
         notify('Selecciones renumeradas');
       },
       exportData,

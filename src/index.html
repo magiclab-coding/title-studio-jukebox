@@ -1269,11 +1269,17 @@
                               <option>78 RPM</option>
                             </select>
                             <input
+                              v-else-if="col.key === 'number'"
+                              :aria-label="col.label + ' ' + card.number"
+                              :value="card.number"
+                              class="selection"
+                              @change="editSelection(card, $event)"
+                            />
+                            <input
                               v-else
                               :aria-label="col.label + ' ' + card.number"
                               v-model="card[col.key]"
                               :class="{
-                                selection: col.key === 'number',
                                 'long-value': longCell(card, col.key),
                               }"
                               :title="
@@ -1617,6 +1623,14 @@
                       ><input type="checkbox" v-model="settings.guides" /> Marcas de centrado y
                       corte</label
                     >
+                    <label class="check">
+                      <input
+                        type="checkbox"
+                        v-model="settings.crosses"
+                        :disabled="settings.gap !== 0"
+                      />
+                      Crucetas<span v-if="settings.gap !== 0"> (requiere 0 mm)</span>
+                    </label>
                     <label class="check">
                       <input
                         type="checkbox"
