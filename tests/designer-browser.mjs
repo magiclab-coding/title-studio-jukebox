@@ -1711,12 +1711,8 @@ try {
           assert.equal(await edit.count(), 0);
           assert.match(await title.textContent(), /Título de prueba/);
         } else {
-          await title.scrollIntoViewIfNeeded();
-          const box = await title.boundingBox();
-          const x = box.x + box.width / 2,
-            y = box.y + box.height / 2;
-          await page.touchscreen.tap(x, y);
-          await page.touchscreen.tap(x, y);
+          await title.tap({ timeout: 8000 });
+          await title.tap({ timeout: 8000 });
           const dialog = page.locator('.card-form-modal');
           const song = dialog.getByLabel('Canción A', { exact: true });
           await song.fill('Título desde móvil');
