@@ -1770,18 +1770,6 @@ createApp({
       titleDrag = null;
       if (commit) saveTitleEdit(edit.id, edit.field, edit.value, edit.offset);
     }
-    function compositionCardSvg(item) {
-      const edit = inlineTitle.value;
-      const card =
-        edit?.id === item.id
-          ? {
-              ...item.card,
-              [edit.field]: edit.value.trim(),
-              titleOffsets: { ...item.card.titleOffsets, [edit.field]: edit.offset },
-            }
-          : item.card;
-      return renderSvg(card, 'composition', 'slot-' + item.id);
-    }
     let touchTitleStart;
     let previousTitleTap;
     function startTitleTap(event, item) {
@@ -3243,10 +3231,6 @@ createApp({
       notify('Plantilla eliminada del catálogo');
     }
     // --- API expuesta a la plantilla Vue ---
-    function renderSvg(card, holderView, holderKey) {
-      fontRevision.value;
-      return makeSvg(card, effectiveSettings.value, holderView, holderKey);
-    }
     return {
       openPicker,
       pickAllResults,
@@ -3333,7 +3317,6 @@ createApp({
       openTitleEditor,
       inlineTitle,
       inlineTitleStyle,
-      compositionCardSvg,
       finishInlineTitle,
       startTitleDrag,
       moveTitleDrag,
@@ -3507,7 +3490,10 @@ createApp({
       remove,
       undo,
       mobileClose,
-      svg: renderSvg,
+      svg: (c, holderView, holderKey) => {
+        fontRevision.value;
+        return makeSvg(c, effectiveSettings.value, holderView, holderKey);
+      },
       applyAll: () => {
         const appearance = appearanceOf(styleAll.value ? batchStyle.value : current.value);
         composition.value?.items.forEach((i) => (i.appearance = { ...appearance }));
