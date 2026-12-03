@@ -1,3 +1,10 @@
+# 7.37.0
+
+- Los discos sin número de selección reciben un código libre al abrir, crear o importar. Las tarjetas ya colocadas muestran el número actualizado. Los códigos existentes se conservan y se avisa de los duplicados.
+- Composición amplía hasta el 600 % en escritorio, afina los bordes grises y permite desplazar la hoja en ambos ejes con un dedo en móvil.
+- Impresión permite activar crucetas en todas las esquinas de los huecos a 0 mm de separación. La opción funciona también en el PDF.
+- Los perfiles Rock-Ola utilizan tarjetas de 80 × 25 mm.
+
 # 7.36.0
 
 - Composición muestra el borde real de cada tarjeta en gris y la abertura del portatarjetas con un trazo naranja más fino.

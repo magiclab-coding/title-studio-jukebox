@@ -25,8 +25,33 @@ globalThis.StudioPDF = {
       ];
     });
   },
-  // Coordenadas en mm. Cada segmento termina antes de la zona de las tarjetas.
-  marks(s, [paperWidth, paperHeight], items) {
+  marks(s, dims, items) {
+    const marks = s.guides === false ? [] : StudioPDF.cutMarks(s, dims, items);
+    if (!s.crosses || s.gap !== 0) return marks;
+    return marks.concat(StudioPDF.crossMarks(s, dims));
+  },
+  // La cuadrícula nominal incluye todos los huecos, también en una hoja vacía.
+  crossMarks({ width, height, margin }, [paperWidth, paperHeight]) {
+    const cols = Math.floor((paperWidth - 2 * margin) / width);
+    const rows = Math.floor((paperHeight - 2 * margin) / height);
+    if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 1 || rows < 1) return [];
+    const left = (paperWidth - cols * width) / 2;
+    const mm = (value) => +value.toFixed(5);
+    const crosses = [];
+    for (let row = 0; row <= rows; row++) {
+      const y = mm(margin + row * height);
+      for (let col = 0; col <= cols; col++) {
+        const x = mm(left + col * width);
+        crosses.push(
+          [mm(Math.max(0, x - 1.25)), y, mm(Math.min(paperWidth, x + 1.25)), y],
+          [x, mm(Math.max(0, y - 1.25)), x, mm(Math.min(paperHeight, y + 1.25))],
+        );
+      }
+    }
+    return crosses;
+  },
+  // Las marcas de margen se ajustan a los bordes de las tarjetas impresas.
+  cutMarks(s, [paperWidth, paperHeight], items) {
     if (!items.length) return [];
     const { width, height, gap } = s;
     const mm = (value) => +value.toFixed(5);
@@ -64,23 +89,9 @@ globalThis.StudioPDF = {
         [...point(mid - 1.25, middle), ...point(mid + 1.25, middle)],
       );
     }
-    const slot = (x, y) => `${mm(x)},${mm(y)}`;
-    const occupied = new Set(items.map(({ x, y }) => slot(x, y)));
-    if (gap === 0) {
-      // Una unión interior lleva una sola cruceta si las cuatro posiciones están ocupadas.
-      for (const { x, y } of items) {
-        const right = mm(x + width);
-        const bottom = mm(y + height);
-        if (
-          occupied.has(slot(right, y)) &&
-          occupied.has(slot(x, bottom)) &&
-          occupied.has(slot(right, bottom))
-        ) {
-          marks.push([right - 1.25, bottom, right + 1.25, bottom]);
-          marks.push([right, bottom - 1.25, right, bottom + 1.25]);
-        }
-      }
-    } else if (StudioPDF.hasGutters(s)) {
+    if (StudioPDF.hasGutters(s)) {
+      const slot = (x, y) => `${mm(x)},${mm(y)}`;
+      const occupied = new Set(items.map(({ x, y }) => slot(x, y)));
       // Solo los huecos entre tarjetas vecinas llevan trazos interiores.
       const clearance = 0.25 + bleed;
       for (const { x, y } of items) {
@@ -163,10 +174,10 @@ globalThis.StudioPDF = {
         });
         pdf.restore();
       }
-      if (s.guides) {
+      const marks = StudioPDF.marks(s, dims, items);
+      if (marks.length) {
         pdf.lineWidth(pt(0.18)).strokeColor('#404040');
-        for (const [x1, y1, x2, y2] of StudioPDF.marks(s, dims, items))
-          pdf.moveTo(pt(x1), pt(y1)).lineTo(pt(x2), pt(y2));
+        for (const [x1, y1, x2, y2] of marks) pdf.moveTo(pt(x1), pt(y1)).lineTo(pt(x2), pt(y2));
         pdf.stroke();
       }
     }
