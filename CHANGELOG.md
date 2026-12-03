@@ -1,3 +1,9 @@
+# 7.41.0
+
+- En móvil, la edición rápida usa un deslizador con cero en el centro para desplazar el texto horizontalmente.
+- En Composición, el artista central se puede editar en la propia tarjeta con doble clic o con doble toque en pantallas táctiles. El cambio pertenece a esa tarjeta.
+- Composición e Impresión admiten desplazamiento táctil y pellizco en pantallas grandes junto con la rueda y el botón central del ratón.
+
 # 7.40.0
 
 - Restaurado el comportamiento de 7.38.0 tras el fallo comunicado en 7.39.0.
