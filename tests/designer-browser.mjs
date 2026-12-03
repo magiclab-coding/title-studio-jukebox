@@ -710,7 +710,7 @@ try {
         const chooseColor = async (label, choice) => {
           await styleModal.getByRole('button', { name: label, exact: true }).click();
           await page
-            .locator('.color-popover:visible')
+            .getByRole('region', { name: 'Selector de ' + label, exact: true })
             .getByRole('button', { name: choice })
             .click();
         };
