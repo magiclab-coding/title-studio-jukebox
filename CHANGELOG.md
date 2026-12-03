@@ -1,3 +1,7 @@
+# 7.40.0
+
+- Restaurado el comportamiento de 7.38.0 tras el fallo comunicado en 7.39.0.
+
 # 7.39.0
 
 - En Composición, el punto rojo del portatarjetas se actualiza al escribir o arrastrar un título. Desaparece en cuanto todos los textos quedan dentro de la máscara.
