@@ -25,8 +25,12 @@ La edición de Composición usa los cuatro campos habituales para personalizar
 solo esa tarjeta. `items[].text` guarda las diferencias mediante `artistA`,
 `artistB`, `a` y `b`. Restablecer el valor original elimina la diferencia.
 Se mantiene la lectura del campo central `text.artist` de copias de usuario.
-Los desplazamientos horizontales de los títulos se guardan en
-`items[].titleOffsets`, en milímetros y por cara (`a` y `b`).
+La edición rápida del artista central guarda un texto independiente en
+`items[].text.artistCenter` sin modificar los artistas de las caras A y B.
+Si se borra el texto central, la etiqueta vuelve a combinar ambos artistas.
+Los desplazamientos horizontales se guardan en milímetros en
+`items[].titleOffsets` para cada título (`a` y `b`) y para el artista central
+(`artistCenter`).
 
 Eliminar una posición deja el hueco y conserva el disco. Eliminar un disco
 retira sus referencias. Duplicar una tarjeta reutiliza el disco, pero copia

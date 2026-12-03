@@ -340,9 +340,10 @@ globalThis.StudioComponents = {
         <label v-for="field in [
           {key:'artist', label:'Artista A', aria:'Artista A', placeholder:'Artista A'},
           {key:'artistB', label:'Artista B', aria:'Artista B', placeholder:'Opcional'},
+          {key:'artistCenter', label:'Artista central', aria:'Artista central', placeholder:'Artista central'},
           {key:'a', label:'Título cara A', aria:'Canción A', placeholder:'Título de la cara A'},
           {key:'b', label:'Título cara B', aria:'Canción B', placeholder:'Título de la cara B'}
-        ].filter(field => !onlyTitle || field.key === onlyTitle)" :key="field.key">{{ field.label }}
+        ].filter(field => onlyTitle ? field.key === onlyTitle : field.key !== 'artistCenter')" :key="field.key">{{ field.label }}
           <span class="record-input-wrap" :class="{'has-restore': isCustom(field.key), 'has-overflow': overflow?.[field.key]}">
             <input v-model="record[field.key]" :aria-label="field.aria" maxlength="300"
               :data-title-input="onlyTitle || null"

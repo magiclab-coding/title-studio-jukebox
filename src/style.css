@@ -1478,7 +1478,8 @@ textarea {
   pointer-events: none;
 }
 .positioned-svg.editing-title-a text[data-card-title='a'],
-.positioned-svg.editing-title-b text[data-card-title='b'] {
+.positioned-svg.editing-title-b text[data-card-title='b'],
+.positioned-svg.editing-artist-center text[data-card-title='artistCenter'] {
   visibility: hidden;
 }
 .inline-title-editor {
@@ -1557,8 +1558,9 @@ textarea {
 .composition-viewport,
 .print-sheet-viewport {
   overflow: auto;
+  touch-action: pan-x pan-y;
 }
-@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+@media (min-width: 901px) {
   .composition-viewport,
   .print-sheet-viewport {
     max-height: max(360px, calc(100dvh - 260px));
@@ -1574,8 +1576,33 @@ textarea {
   width: calc(100% * var(--preview-zoom, 1));
   max-width: calc(580px * var(--preview-zoom, 1));
 }
-.pinch-enabled {
-  touch-action: pan-x pan-y;
+.text-offset-control input[type='range'] {
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--rust);
+}
+.text-offset-label,
+.text-offset-scale {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.text-offset-label output {
+  font-variant-numeric: tabular-nums;
+}
+.text-offset-label label {
+  margin: 0;
+}
+.text-offset-scale {
+  grid-template-columns: 1fr auto 1fr;
+  padding-inline: 5px;
+}
+.text-offset-scale span:last-child {
+  text-align: right;
 }
 .print-marks,
 .print-bleeds {

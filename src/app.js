@@ -209,8 +209,9 @@ const fontOptions = [
   { value: 'Arial', label: 'Arial · Sans' },
   { value: 'monospace', label: 'Monoespaciada' },
 ];
-// Solo el dibujo une ambos artistas; los formularios conservan dos campos.
+// La etiqueta combina los artistas de ambas caras si la posición no personaliza el texto central.
 const artistName = (c) =>
+  c.artistCenter ??
   [c.artist, c.artistB]
     .map((name) => String(name || '').trim())
     .filter(Boolean)
@@ -526,7 +527,8 @@ function holderMaskActive(settings) {
 const titleOffset = (value) =>
   Math.round(Math.max(-10, Math.min(10, Number(value) || 0)) * 10) / 10;
 const titleShift = (card, field, settings) =>
-  ['a', 'b'].includes(field) ? (titleOffset(card.titleOffsets?.[field]) * 300) / settings.width : 0;
+  (titleOffset(card.titleOffsets?.[field === 'artist' ? 'artistCenter' : field]) * 300) /
+  settings.width;
 function holderOpening(settings, bottom) {
   if (settings.mask !== 'rectangle')
     return {
@@ -642,8 +644,8 @@ function makeCardArtwork(c, settings) {
       ? `data-disc-field="${field}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
     const holderText = [37, 75, 112].includes(y) && fitted.text && fill !== 'transparent';
-    const title = field === 'a' || field === 'b';
-    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}${title ? `data-card-title="${field}" ` : ''}x="${150 + titleShift(c, field, settings)}" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
+    const editableField = y === 75 ? 'artistCenter' : y === 37 || y === 112 ? field : '';
+    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}${editableField ? `data-card-title="${editableField}" ` : ''}x="${150 + titleShift(c, field, settings)}" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
   // Las fuentes se incrustan también en el SVG: la exportación y el PDF usan el mismo dibujo.
   const fontCss = [...new Set([font, artistFont])]
@@ -665,6 +667,7 @@ function makeCardArtwork(c, settings) {
       2 +
       8,
   );
+  const artistX = 150 + titleShift(c, 'artist', settings);
   if (['classic-box', 'out-ribbon', 'notes', 'star-round', 'ghosts'].includes(c.style)) {
     art = `<path d="M0 ${4 * sy}H300 M0 ${146 * sy}H300" stroke="${decorationInk}" stroke-width="${6 * sy}"/>`;
     if (c.style === 'out-ribbon')
@@ -683,7 +686,7 @@ function makeCardArtwork(c, settings) {
   } else if (c.style === 'retro-stamp') {
     art = `<rect x="4" y="${10 * sy}" width="35" height="${130 * sy}" rx="9" fill="${decorationInk}" opacity=".12"/><text transform="translate(28 ${130 * sy}) rotate(-90)" fill="${decorationInk}" font-family="Oswald" font-size="22">ROCK</text><rect x="44" y="${14 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/><rect x="44" y="${94 * sy}" width="252" height="${42 * sy}" fill="${paper}" opacity=".8"/>`;
   } else if (c.style === 'brush') {
-    art = `<path d="M4 ${76 * sy}L${150 - centerHalf} ${72 * sy}L${150 - centerHalf} ${75 * sy}Z M296 ${76 * sy}L${150 + centerHalf} ${72 * sy}L${150 + centerHalf} ${75 * sy}Z" fill="${decorationInk}"/>`;
+    art = `<path d="M4 ${76 * sy}L${Math.max(4, artistX - centerHalf)} ${72 * sy}L${Math.max(4, artistX - centerHalf)} ${75 * sy}Z M296 ${76 * sy}L${Math.min(296, artistX + centerHalf)} ${72 * sy}L${Math.min(296, artistX + centerHalf)} ${75 * sy}Z" fill="${decorationInk}"/>`;
   } else if (c.style === 'ribbon' || c.style === 'chevron') {
     art = `<path d="M6 ${58 * sy}L20 ${75 * sy}L6 ${92 * sy}H294L280 ${75 * sy}L294 ${58 * sy}Z" fill="${decorationInk}"/>`;
     if (c.style === 'chevron')
@@ -710,9 +713,9 @@ function makeCardArtwork(c, settings) {
   } else if (c.style === 'pill') {
     art =
       line(75, 2) +
-      `<rect x="${150 - centerHalf}" y="${59 * sy}" width="${centerHalf * 2}" height="${32 * sy}" rx="${16 * sy}" fill="${paper}"/><path d="M${150 - centerHalf + 10} ${56 * sy}H${150 + centerHalf - 10} M${150 - centerHalf + 10} ${94 * sy}H${150 + centerHalf - 10}" stroke="${decorationInk}"/>`;
+      `<rect x="${artistX - centerHalf}" y="${59 * sy}" width="${centerHalf * 2}" height="${32 * sy}" rx="${16 * sy}" fill="${paper}"/><path d="M${artistX - centerHalf + 10} ${56 * sy}H${artistX + centerHalf - 10} M${artistX - centerHalf + 10} ${94 * sy}H${artistX + centerHalf - 10}" stroke="${decorationInk}"/>`;
   } else if (c.style === 'lines') {
-    art = `<path d="${c.designBindings ? `M8 ${75 * sy}H292` : `M8 ${75 * sy}H${150 - centerHalf} M${150 + centerHalf} ${75 * sy}H292`}" stroke="${decorationInk}" stroke-width="1.5"/>`;
+    art = `<path d="${c.designBindings ? `M8 ${75 * sy}H292` : `M8 ${75 * sy}H${Math.max(8, artistX - centerHalf)} M${Math.min(292, artistX + centerHalf)} ${75 * sy}H292`}" stroke="${decorationInk}" stroke-width="1.5"/>`;
   } else if (c.style === 'two') {
     art =
       line(55, 0.7) +
@@ -1008,6 +1011,7 @@ createApp({
             ...i.appearance,
             ...labelContent(c, i.text),
             displayText: {},
+            artistCenter: i.text?.artistCenter,
             titleOffsets: i.titleOffsets,
           }
         : null;
@@ -1016,11 +1020,9 @@ createApp({
       () => composition.value?.items.map(renderedCard).filter(Boolean) || [],
     );
     // --- Selección, navegación y estado temporal de la interfaz ---
-    const mobileTouch = window.matchMedia?.('(max-width: 900px) and (pointer: coarse)');
     const desktopMouse = window.matchMedia?.(
-      '(min-width: 901px) and (hover: hover) and (pointer: fine)',
+      '(min-width: 901px) and (any-hover: hover) and (any-pointer: fine)',
     );
-    const pinchEnabled = ref(mobileTouch?.matches || false);
     const minZoom = 0.65;
     const maxZoom = 6;
     const zoomOptions = [0.65, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6];
@@ -1370,7 +1372,13 @@ createApp({
     const editorOriginal = computed(() => {
       if (editorContext.value !== 'composition' || editorMode.value !== 'edit') return null;
       const item = composition.value?.items.find((entry) => entry.id === editorSource.value);
-      return item ? allCards.value.find((record) => record.id === item.cardId) : null;
+      const record = item && allCards.value.find((record) => record.id === item.cardId);
+      if (record && titleTarget.value === 'artistCenter')
+        return {
+          ...record,
+          artistCenter: artistName(labelContent(record, item.text)),
+        };
+      return record || null;
     });
     const fontRevision = ref(0);
     function refreshFontMetrics() {
@@ -1684,7 +1692,7 @@ createApp({
       return text && !text.closest('.holder-warning') ? text : null;
     }
     function openTitleEditor(event, item) {
-      if (pinchEnabled.value || event.sourceCapabilities?.firesTouchEvents) return;
+      if (event.sourceCapabilities?.firesTouchEvents || editorDialog.value) return;
       const text = titleElement(event);
       if (!text || movingItemId.value) return;
       const field = text.dataset.cardTitle;
@@ -1702,7 +1710,7 @@ createApp({
       inlineTitle.value = {
         id: item.id,
         field,
-        value: String(item.card[field] ?? ''),
+        value: field === 'artistCenter' ? artistName(item.card) : String(item.card[field] ?? ''),
         offset,
         initialOffset: offset,
         left: ((glyphs.left + glyphs.width / 2 - bounds.left) / bounds.width) * 100,
@@ -1772,6 +1780,7 @@ createApp({
     }
     let touchTitleStart;
     let previousTitleTap;
+    let titleTapPending = false;
     function startTitleTap(event, item) {
       if (event.pointerType !== 'touch' || !event.isPrimary) return;
       const field = titleElement(event)?.dataset.cardTitle;
@@ -1810,7 +1819,12 @@ createApp({
       ) {
         previousTitleTap = null;
         if (titleClickTimer !== undefined) clearTimeout(titleClickTimer);
-        openMobileTitleEditor(item, tap.field);
+        titleTapPending = true;
+        // Deja terminar el toque antes de colocar controles interactivos bajo el dedo.
+        requestAnimationFrame(() => {
+          titleTapPending = false;
+          openMobileTitleEditor(item, tap.field);
+        });
       } else {
         previousTitleTap = { ...tap, time: event.timeStamp };
       }
@@ -1819,6 +1833,7 @@ createApp({
       selectCard(item.id);
       openCardEditor();
       titleTarget.value = field;
+      if (field === 'artistCenter') draft.value.artistCenter = artistName(item.card);
       titleOffsetDraft.value = titleOffset(item.titleOffsets?.[field]);
     }
     function focusTitleEditor() {
@@ -1871,11 +1886,16 @@ createApp({
       const item = composition.value?.items.find((entry) => entry.id === itemId);
       const original = allCards.value.find((card) => card.id === item?.cardId);
       if (!original) return;
-      const title = String(value ?? '').trim();
       const offset = titleOffset(displacement);
-      if (title !== String(item.text?.[field] ?? original[field] ?? '')) {
+      const base =
+        field === 'artistCenter'
+          ? artistName(labelContent(original, item.text))
+          : String(original[field] ?? '');
+      const entered = String(value ?? '').trim();
+      const title = field === 'artistCenter' && !entered ? base : entered;
+      if (title !== String(item.text?.[field] ?? base)) {
         const text = { ...item.text };
-        if (title === String(original[field] ?? '')) delete text[field];
+        if (title === base) delete text[field];
         else text[field] = title;
         item.text = text;
       }
@@ -1977,12 +1997,14 @@ createApp({
         if (item && editorContext.value === 'composition') {
           // Solo se guardan diferencias de esta tarjeta; los originales siguen en Discos.
           const keys = { artist: 'artistA', artistB: 'artistB', a: 'a', b: 'b' };
-          item.text = Object.fromEntries(
+          const text = Object.fromEntries(
             Object.entries(keys)
               .map(([key, stored]) => [key, stored, String(draft.value[key] || '').trim()])
               .filter(([key, , value]) => value !== String(original[key] || ''))
               .map(([, stored, value]) => [stored, value]),
           );
+          if (item.text?.artistCenter !== undefined) text.artistCenter = item.text.artistCenter;
+          item.text = text;
           item.appearance = appearanceOf(draft.value);
           for (const column of columns) {
             if (!(column.key in keys)) original[column.key] = draft.value[column.key];
@@ -2056,28 +2078,30 @@ createApp({
       return new Proxy(base, {
         // Las copias del disco también deben enumerar las propiedades de su posición.
         ownKeys: (target) => [
-          ...new Set([...Reflect.ownKeys(target), ...appearanceKeys, 'titleOffsets']),
+          ...new Set([
+            ...Reflect.ownKeys(target),
+            ...appearanceKeys,
+            'titleOffsets',
+            'artistCenter',
+          ]),
         ],
         getOwnPropertyDescriptor: (target, key) =>
           Reflect.getOwnPropertyDescriptor(target, key) ||
-          (appearanceKeys.includes(key) || key === 'titleOffsets'
-            ? {
-                enumerable: true,
-                configurable: true,
-                writable: true,
-                value: key === 'titleOffsets' ? item.titleOffsets : item.appearance[key],
-              }
+          (appearanceKeys.includes(key) || ['titleOffsets', 'artistCenter'].includes(key)
+            ? { enumerable: true, configurable: true, writable: true }
             : undefined),
         get: (target, key) =>
           key === 'displayText'
             ? {}
             : key === 'titleOffsets'
               ? item.titleOffsets
-              : ['artist', 'artistB', 'a', 'b'].includes(key)
-                ? labelContent(target, item.text)[key]
-                : appearanceKeys.includes(key)
-                  ? (item.appearance[key] ?? target[key])
-                  : target[key],
+              : key === 'artistCenter'
+                ? item.text?.artistCenter
+                : ['artist', 'artistB', 'a', 'b'].includes(key)
+                  ? labelContent(target, item.text)[key]
+                  : appearanceKeys.includes(key)
+                    ? (item.appearance[key] ?? target[key])
+                    : target[key],
         set: (target, key, value) => {
           if (appearanceKeys.includes(key)) item.appearance[key] = value;
           else target[key] = value;
@@ -2304,7 +2328,6 @@ createApp({
     if (Vue.onMounted)
       Vue.onMounted(() => {
         const measure = () => {
-          pinchEnabled.value = mobileTouch?.matches || false;
           workspaceWidth.value =
             document.querySelector('.canvas')?.clientWidth ||
             document.querySelector('main')?.clientWidth ||
@@ -2548,7 +2571,12 @@ createApp({
     // --- Pellizco de dos dedos: cambia la vista, sin cambiar las medidas del papel. ---
     const printZoom = ref(1);
     function wheelZoom(event, surface) {
-      if (!desktopMouse?.matches || !event.deltaY || dragActive.value) return;
+      if (
+        !desktopMouse?.matches ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
+        dragActive.value
+      )
+        return;
       event.preventDefault();
       const viewport = event.currentTarget;
       const artwork = viewport.firstElementChild;
@@ -2595,7 +2623,7 @@ createApp({
     const touchDistance = (touches) =>
       Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
     function startPinch(event, surface) {
-      if (event.touches.length !== 2 || !pinchEnabled.value) return;
+      if (event.touches.length !== 2) return;
       const distance = touchDistance(event.touches);
       if (!distance) return;
       touchTitleStart = null;
@@ -2616,6 +2644,7 @@ createApp({
     }
     function endPinch(event) {
       if (event.touches.length !== 2) pinch = null;
+      if (titleTapPending && event.type === 'touchend' && event.cancelable) event.preventDefault();
     }
     // --- Gestos de navegación lateral ---
     let gesture;
@@ -3356,7 +3385,6 @@ createApp({
       usesHolderMask,
       rockOlaModels,
       setJukeboxModel,
-      pinchEnabled,
       minZoom,
       maxZoom,
       zoomOptions,
