@@ -92,8 +92,8 @@ app.settings.value.orientation = 'landscape';
 await nextTick();
 assert.deepEqual([...app.dimensions.value], [297, 210]);
 assert.equal(app.printCols.value, 3);
-assert.equal(app.settings.value.width, 76);
-assert.equal(app.settings.value.height, 38);
+assert.equal(app.effectiveSettings.value.width, 76);
+assert.equal(app.effectiveSettings.value.height, 38);
 assert.equal(app.composition.value.items[0].x, 10);
 app.printSource.value = 'collection';
 const collectionJob = app.printJob();
@@ -230,11 +230,11 @@ app.filters.value.artist = 'Artista 99';
 await nextTick();
 assert.equal(app.filtered.value.length, 11);
 assert.equal(app.pagedCards.value.length, 11);
-app.settings.value.width = 400;
+app.settings.value.jukeboxes[0].width = 400;
 await nextTick();
 assert.equal(app.validPrint.value, false);
 // Collection switching clears stale filters/selections; print source persists in full backup.
-app.settings.value.width = 76;
+app.settings.value.jukeboxes[0].width = 76;
 await nextTick();
 const second = app.activeCollection.value;
 app.activeCollection.value = app.collections.value[0].id;
@@ -1148,3 +1148,53 @@ assert.equal(
 console.log(
   'PASS: custom color chronology, deletion isolation and per-layer backgrounds survive print and backup',
 );
+
+// Una copia anterior conserva su posición lógica y adquiere un perfil propio.
+const legacyMachineBackup = JSON.parse(storage.get('title-studio-v3'));
+delete legacyMachineBackup.settings.jukeboxes;
+Object.assign(legacyMachineBackup.settings, {
+  width: 80.2,
+  height: 25.2,
+  paper: 'A4',
+  orientation: 'portrait',
+  margin: 10,
+  gap: 0,
+  jukeboxModel: '1455-D',
+  holderMask: true,
+});
+const migrationRecord = legacyMachineBackup.collections.flatMap((group) => group.cards)[0];
+legacyMachineBackup.compositions = [
+  {
+    id: 'legacy-machine-composition',
+    name: 'Composición anterior',
+    items: [{ id: 'legacy-position', cardId: migrationRecord.id, page: 1, x: 90.2, y: 35.2 }],
+  },
+];
+legacyMachineBackup.activeComposition = 'legacy-machine-composition';
+app.pendingBackup.value = legacyMachineBackup;
+app.loadBackup();
+await nextTick();
+assert.equal(app.effectiveSettings.value.mask, 'trapezoid');
+assert.equal(app.effectiveSettings.value.width, 80);
+assert.deepEqual(
+  Array.from(['page', 'x', 'y'], (key) => app.composition.value.items[0][key]),
+  [1, 90, 10],
+);
+assert.equal(app.slotIndex(app.composition.value.items[0]), 23);
+app.selectJukebox('');
+Object.assign(app.jukeboxDraft.value, {
+  name: 'Rectangular',
+  width: 70,
+  height: 30,
+  mask: 'rectangle',
+});
+app.saveJukebox();
+app.newComposition(app.editingJukeboxId.value);
+await nextTick();
+assert.equal(app.printJob().s.width, 70);
+assert.equal(app.printJob().s.inset, 4);
+app.activeComposition.value = 'legacy-machine-composition';
+await nextTick();
+assert.equal(app.printJob().s.width, 80);
+assert.equal(app.composition.value.items[0].x, 90);
+console.log('PASS: legacy Rock-Ola migration and independent composition profiles');

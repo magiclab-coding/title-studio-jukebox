@@ -50,10 +50,9 @@ await writeFile('dist/' + pdfPath, pdfExporter);
 // La información de Configuración se empaqueta con la misma revisión que la aplicación.
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const changelog = await readFile('CHANGELOG.md', 'utf8');
-const recent = changelog
-  .split(/^# (?=\d)/m)
+const history = changelog
+  .split(/^#{1,6}[ \t]+(?=\d)/m)
   .filter((section) => /^\d/.test(section))
-  .slice(0, 4)
   .map((section) => {
     const [releaseVersion, ...lines] = section.trim().split('\n');
     return {
@@ -63,7 +62,9 @@ const recent = changelog
   });
 await writeFile(
   'dist/release-info.js',
-  'globalThis.StudioRelease=' + JSON.stringify({ version, recent }) + ';\n',
+  'globalThis.StudioRelease=' +
+    JSON.stringify({ version, recent: history.slice(0, 4), history }) +
+    ';\n',
 );
 
 // No se renombran propiedades públicas utilizadas por las plantillas de Vue.

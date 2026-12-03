@@ -93,7 +93,7 @@
                 ><span class="nav-arrow" v-else>›</span>
               </button>
             </nav>
-            <div class="nav-label second">TU TALLER</div>
+            <div class="nav-label second">TUS JUKEBOX</div>
             <nav>
               <button
                 @click="
@@ -112,7 +112,7 @@
                 "
                 :class="{ active: view === 'settings' }"
               >
-                <span class="nav-icon">⚙</span>Ajustes del proyecto<span class="nav-arrow">›</span>
+                <span class="nav-icon">⚙</span>Ajustes<span class="nav-arrow">›</span>
               </button>
             </nav>
             <div class="sidebar-bottom">
@@ -219,10 +219,24 @@
                         <option v-for="c in compositions" :value="c.id">{{ c.name }}</option>
                       </select></label
                     >
+                    <label class="composition-select" v-if="composition">
+                      <select
+                        v-model="composition.jukeboxId"
+                        aria-label="Jukebox de la composición"
+                      >
+                        <option
+                          v-for="profile in settings.jukeboxes"
+                          :key="profile.id"
+                          :value="profile.id"
+                        >
+                          {{ profile.name }}
+                        </option>
+                      </select>
+                    </label>
                     <div class="inline wrap">
                       <button
                         class="control-icon"
-                        @click="newComposition"
+                        @click="openCompositionDialog"
                         title="Nueva composición"
                         aria-label="Nueva composición"
                       >
@@ -312,7 +326,7 @@
                       <div>
                         <span class="status-pill">{{ compositionCards.length }} TARJETAS</span
                         ><span class="toolbar-note"
-                          >{{ settings.width }} × {{ settings.height }} mm</span
+                          >{{ effectiveSettings.width }} × {{ effectiveSettings.height }} mm</span
                         >
                       </div>
                       <div class="composition-zoom-controls">
@@ -435,8 +449,14 @@
                                   'first-column': slot.index % printCols === 0,
                                 }"
                                 :style="itemStyle(slot)"
-                                @click="slotClick(slot)"
-                                @pointerdown="dragStart($event, slot.item)"
+                                @click="slotClick(slot, $event)"
+                                @pointerdown="
+                                  startTitleTap($event, slot.item);
+                                  dragStart($event, slot.item);
+                                "
+                                @pointerup="finishTitleTap($event, slot.item)"
+                                @pointercancel="finishTitleTap($event, slot.item)"
+                                @dblclick.stop="openTitleEditor($event, slot.item)"
                                 tabindex="0"
                                 role="group"
                                 :aria-label="'Tarjeta ' + slot.item.card.number"
@@ -444,9 +464,53 @@
                               >
                                 <div
                                   class="positioned-svg"
+                                  :class="{
+                                    'editing-title-a':
+                                      inlineTitle?.id === slot.item.id && inlineTitle.field === 'a',
+                                    'editing-title-b':
+                                      inlineTitle?.id === slot.item.id && inlineTitle.field === 'b',
+                                  }"
                                   v-holder-alert
-                                  v-html="svg(slot.item.card, 'composition')"
+                                  v-html="
+                                    svg(slot.item.card, 'composition', 'slot-' + slot.item.id)
+                                  "
                                 ></div>
+                                <div
+                                  v-if="inlineTitle?.id === slot.item.id"
+                                  class="inline-title-editor"
+                                  :style="inlineTitleStyle"
+                                  :data-title="inlineTitle.value"
+                                  @pointerdown.stop
+                                  @click.stop
+                                  @dblclick.stop
+                                >
+                                  <input
+                                    v-model="inlineTitle.value"
+                                    :aria-label="
+                                      inlineTitle.field === 'a'
+                                        ? 'Editar título cara A'
+                                        : 'Editar título cara B'
+                                    "
+                                    maxlength="300"
+                                    @blur="finishInlineTitle(true)"
+                                    @keydown.enter.stop.prevent="finishInlineTitle(true)"
+                                    @keydown.esc.stop.prevent="finishInlineTitle(false)"
+                                  />
+                                  <button
+                                    type="button"
+                                    tabindex="-1"
+                                    class="inline-title-handle"
+                                    aria-label="Arrastrar el título en horizontal"
+                                    title="Arrastrar el título en horizontal"
+                                    @pointerdown.stop.prevent="startTitleDrag"
+                                    @pointermove="moveTitleDrag"
+                                    @pointerup="endTitleDrag"
+                                    @pointercancel="endTitleDrag"
+                                    @lostpointercapture="endTitleDrag"
+                                  >
+                                    ↔
+                                  </button>
+                                </div>
                                 <div
                                   v-if="actionCardId === slot.item.id"
                                   class="card-icon-actions"
@@ -549,20 +613,28 @@
                 </div>
                 <!-- Creación y edición con borrador; los cambios se confirman al guardar. -->
               </template>
-              <v-dialog v-model="editorDialog" max-width="480" scrollable
+              <v-dialog
+                v-model="editorDialog"
+                max-width="480"
+                scrollable
+                @after-enter="focusTitleEditor"
                 ><form class="panel card-form-modal" @submit.prevent="saveCardEditor">
                   <div class="dialog-heading">
                     <h3>
                       {{
-                        editorMode === 'create'
-                          ? editorContext === 'discs'
-                            ? 'Nuevo disco'
-                            : 'Nueva tarjeta'
-                          : editorMode === 'duplicate'
-                            ? 'Duplicar tarjeta'
-                            : editorContext === 'discs'
-                              ? 'Editar disco'
-                              : 'Editar tarjeta'
+                        titleTarget && editorMode === 'edit'
+                          ? titleTarget === 'a'
+                            ? 'Título cara A'
+                            : 'Título cara B'
+                          : editorMode === 'create'
+                            ? editorContext === 'discs'
+                              ? 'Nuevo disco'
+                              : 'Nueva tarjeta'
+                            : editorMode === 'duplicate'
+                              ? 'Duplicar tarjeta'
+                              : editorContext === 'discs'
+                                ? 'Editar disco'
+                                : 'Editar tarjeta'
                       }}
                     </h3>
                     <button
@@ -663,8 +735,26 @@
                         :genres="genres"
                         :overflow="editorOverflow"
                         :original="editorOriginal"
-                      ></record-fields
-                    ></template>
+                        :only-title="editorMode === 'edit' ? titleTarget : ''"
+                      ></record-fields>
+                      <template v-if="titleTarget && editorMode === 'edit'">
+                        <div
+                          class="card-form-preview title-offset-preview"
+                          v-holder-alert
+                          v-html="svg(titleEditorPreview, 'composition', 'title-editor')"
+                        ></div>
+                        <label>
+                          Desplazamiento horizontal · mm
+                          <input
+                            type="number"
+                            min="-10"
+                            max="10"
+                            step="0.1"
+                            v-model.number="titleOffsetDraft"
+                          />
+                        </label>
+                      </template>
+                    </template>
                   </div>
                   <div class="modal-footer">
                     <v-btn type="button" variant="text" @click="editorDialog = false"
@@ -1547,7 +1637,7 @@
                   v-if="designerDialog"
                   :key="designerSession"
                   :initial="designerInitial"
-                  :settings="settings"
+                  :settings="effectiveSettings"
                   :fonts="fontOptions"
                   :render-card="svg"
                   @save="saveTemplateDesign"
@@ -1667,7 +1757,8 @@
                   <div class="sheet-stage">
                     <div class="sheet-caption">
                       {{ customPaper ? dimensions.join(' × ') + ' mm' : settings.paper }} · VISTA A
-                      ESCALA REDUCIDA · {{ settings.width }} × {{ settings.height }} mm
+                      ESCALA REDUCIDA · {{ effectiveSettings.width }} ×
+                      {{ effectiveSettings.height }} mm
                     </div>
                     <div
                       v-if="paperSizeValid"
@@ -1738,8 +1829,8 @@
                     </div>
                     <p class="small-muted">
                       {{ settings.orientation === 'landscape' ? 'Horizontal' : 'Vertical' }} · Las
-                      etiquetas conservan {{ settings.width }} × {{ settings.height }} mm. La
-                      orientación redistribuye las tarjetas.
+                      etiquetas conservan {{ effectiveSettings.width }} ×
+                      {{ effectiveSettings.height }} mm. La orientación redistribuye las tarjetas.
                     </p>
                   </div>
                 </div></template
@@ -1854,66 +1945,178 @@
                   </section>
                 </div></template
               >
-              <!-- Ajustes del proyecto. -->
-              <template v-if="view === 'settings'"
-                ><section class="panel settings">
-                  <h2>Un taller a tu medida.</h2>
-                  <label>Nombre del proyecto<input v-model="settings.name" /></label
-                  ><label
-                    >Formato de disco<select v-model="settings.rpm">
-                      <option>45 RPM</option>
-                      <option>78 RPM</option>
-                      <option>CD</option>
-                    </select></label
-                  >
+              <v-dialog v-model="compositionDialog" max-width="420">
+                <form class="panel modal" @submit.prevent="newComposition(newCompositionJukebox)">
+                  <h3>Nueva composición</h3>
                   <label>
-                    Modelo de jukebox
+                    Jukebox
                     <select
-                      aria-label="Modelo de jukebox"
-                      :value="settings.jukeboxModel"
-                      @change="setJukeboxModel($event.target.value)"
+                      v-model="newCompositionJukebox"
+                      aria-label="Jukebox para la nueva composición"
                     >
-                      <option value="">Medidas personalizadas</option>
-                      <option v-for="model in rockOlaModels" :key="model" :value="model">
-                        Rock-Ola {{ model }}
+                      <option
+                        v-for="profile in settings.jukeboxes"
+                        :key="profile.id"
+                        :value="profile.id"
+                      >
+                        {{ profile.name }}
                       </option>
                     </select>
                   </label>
-                  <div class="form-row">
-                    <label
-                      >Ancho de la etiqueta · mm<input
-                        type="number"
-                        min="25"
-                        max="190"
-                        step="0.1"
-                        :readonly="rockOlaModels.includes(settings.jukeboxModel)"
-                        v-model.number="settings.width" /></label
-                    ><label
-                      >Alto de la etiqueta · mm<input
-                        type="number"
-                        min="12"
-                        max="150"
-                        step="0.1"
-                        :readonly="rockOlaModels.includes(settings.jukeboxModel)"
-                        v-model.number="settings.height"
-                    /></label>
+                  <div class="modal-footer">
+                    <v-btn @click="compositionDialog = false">Cancelar</v-btn>
+                    <v-btn type="submit" color="primary">Crear composición</v-btn>
                   </div>
-                  <label v-if="rockOlaModels.includes(settings.jukeboxModel)" class="check">
-                    <input type="checkbox" v-model="settings.holderMask" />
-                    Máscara del portatarjetas
-                  </label>
-                  <p
-                    v-if="settings.jukeboxModel && settings.jukeboxModel !== '1455-D'"
-                    class="small-muted"
-                  >
-                    Medidas y máscara de la 1455-D. Encaje en este modelo pendiente de verificar.
-                  </p>
-                  <v-btn variant="outlined" @click="renumber">Renumerar A1, A2…</v-btn>
-                  <section v-if="releaseInfo.version" class="settings-release">
+                </form>
+              </v-dialog>
+              <!-- Ajustes de jukeboxes y mantenimiento. -->
+              <template v-if="view === 'settings'"
+                ><section class="panel settings">
+                  <h2>Ajustes de la jukebox</h2>
+                  <div class="manager-row jukebox-manager">
+                    <label class="composition-select">
+                      <select
+                        :value="editingJukeboxId"
+                        aria-label="Tus jukebox"
+                        @change="selectJukebox($event.target.value)"
+                      >
+                        <option value="" v-if="!editingJukeboxId">Nueva jukebox</option>
+                        <option
+                          v-for="profile in settings.jukeboxes"
+                          :key="profile.id"
+                          :value="profile.id"
+                        >
+                          {{ profile.name }}
+                        </option>
+                      </select>
+                    </label>
+                    <button
+                      class="control-icon"
+                      type="button"
+                      aria-label="Nueva jukebox"
+                      title="Nueva jukebox"
+                      @click="selectJukebox('')"
+                    >
+                      ＋
+                    </button>
+                    <button
+                      class="control-icon danger"
+                      type="button"
+                      aria-label="Eliminar jukebox"
+                      title="Eliminar jukebox"
+                      :disabled="!editingJukeboxId || settings.jukeboxes.length === 1"
+                      @click="deleteJukebox"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <form class="jukebox-form" @submit.prevent="saveJukebox">
+                    <label
+                      >Nombre de la jukebox<input
+                        v-model="jukeboxDraft.name"
+                        maxlength="100"
+                        required
+                    /></label>
+                    <label>
+                      Modelo de jukebox
+                      <select
+                        aria-label="Modelo de jukebox"
+                        :value="jukeboxDraft.jukeboxModel"
+                        @change="setJukeboxModel($event.target.value)"
+                      >
+                        <option value="">Medidas personalizadas</option>
+                        <option v-for="model in rockOlaModels" :key="model" :value="model">
+                          Rock-Ola {{ model }}
+                        </option>
+                      </select>
+                    </label>
+                    <div class="form-row">
+                      <label
+                        >Ancho de la etiqueta · mm<input
+                          type="number"
+                          min="25"
+                          max="190"
+                          step="0.1"
+                          required
+                          :readonly="rockOlaModels.includes(jukeboxDraft.jukeboxModel)"
+                          v-model.number="jukeboxDraft.width" /></label
+                      ><label
+                        >Alto de la etiqueta · mm<input
+                          type="number"
+                          min="12"
+                          max="150"
+                          step="0.1"
+                          required
+                          :readonly="rockOlaModels.includes(jukeboxDraft.jukeboxModel)"
+                          v-model.number="jukeboxDraft.height"
+                      /></label>
+                    </div>
+                    <fieldset class="holder-options">
+                      <legend>Máscara del portatarjetas</legend>
+                      <label
+                        v-for="option in [
+                          { id: 'none', name: 'Sin máscara' },
+                          { id: 'trapezoid', name: 'Trapezoidal' },
+                          { id: 'rectangle', name: 'Rectangular' },
+                        ]"
+                        :key="option.id"
+                      >
+                        <input
+                          type="radio"
+                          name="holder-mask"
+                          v-model="jukeboxDraft.mask"
+                          :value="option.id"
+                        />
+                        <span
+                          class="holder-option-icon"
+                          :class="option.id"
+                          aria-hidden="true"
+                        ></span>
+                        <span class="holder-option-label">{{ option.name }}</span>
+                      </label>
+                    </fieldset>
+                    <label v-if="jukeboxDraft.mask === 'rectangle'">
+                      Margen interior por lado · mm
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        required
+                        :max="
+                          Math.floor((Math.min(jukeboxDraft.width, jukeboxDraft.height) - 1) * 5) /
+                          10
+                        "
+                        v-model.number="jukeboxDraft.inset"
+                      />
+                    </label>
+                    <p
+                      v-if="jukeboxDraft.jukeboxModel && jukeboxDraft.jukeboxModel !== '1455-D'"
+                      class="small-muted"
+                    >
+                      Medidas y máscara de la 1455-D. Encaje en este modelo pendiente de verificar.
+                    </p>
+                    <v-btn type="submit" color="primary" :disabled="!jukeboxDraft.name.trim()"
+                      >Guardar jukebox</v-btn
+                    >
+                  </form>
+                  <section class="settings-section">
+                    <h3>Numeración</h3>
+                    <v-btn variant="outlined" @click="renumber">Renumerar A1, A2…</v-btn>
+                  </section>
+                  <section v-if="releaseInfo.version" class="settings-release settings-section">
                     <h3>Versión {{ releaseInfo.version }}</h3>
                     <details>
                       <summary>Cambios recientes</summary>
                       <div v-for="release in releaseInfo.recent" :key="release.version">
+                        <h4>{{ release.version }}</h4>
+                        <ul>
+                          <li v-for="change in release.changes" :key="change">{{ change }}</li>
+                        </ul>
+                      </div>
+                    </details>
+                    <details>
+                      <summary>Ver historial completo</summary>
+                      <div v-for="release in releaseInfo.history" :key="release.version">
                         <h4>{{ release.version }}</h4>
                         <ul>
                           <li v-for="change in release.changes" :key="change">{{ change }}</li>

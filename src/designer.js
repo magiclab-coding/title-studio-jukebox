@@ -668,7 +668,7 @@
       const transform =
         (isText ? '' : 'scale(1 ' + verticalScale + ') ') +
         'translate(' +
-        e.x +
+        (e.x + (isText ? helpers.titleShift?.(card, e.field, settings) || 0 : 0)) +
         ' ' +
         (isText ? e.y * verticalScale : e.y) +
         ') rotate(' +
@@ -691,6 +691,7 @@
         shape =
           '<text data-text-layer="' +
           escape(e.id) +
+          (isSong(e) ? '" data-card-title="' + e.field : '') +
           (m.text && textFill !== 'transparent' && (isSong(e) || isArtist(e))
             ? '" data-holder-text="true'
             : '') +
