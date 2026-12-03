@@ -179,21 +179,35 @@ try {
         assert.equal(await page.getByLabel('Zoom de composición').inputValue(), '6');
         const viewport = canvas.locator('.composition-viewport');
         const card = viewport.locator('.positioned-label').first();
+        await page
+          .getByText('Discos añadidos a la composición', { exact: true })
+          .waitFor({ state: 'hidden' });
         await card.scrollIntoViewIfNeeded();
         await viewport.evaluate((el) => (el.scrollLeft = 0));
-        const bounds = await card.boundingBox();
-        const x = Math.min(290, bounds.x + bounds.width - 10);
-        const y = Math.round(bounds.y + bounds.height / 2);
+        const { x, y } = await card.evaluate((element) => {
+          const viewport = element.closest('.composition-viewport').getBoundingClientRect();
+          const card = element.getBoundingClientRect();
+          const x = Math.floor(Math.min(viewport.right, card.right, innerWidth) - 12);
+          const top = Math.max(0, viewport.top, card.top);
+          const bottom = Math.min(innerHeight, viewport.bottom, card.bottom);
+          const y = Math.round(top + (bottom - top) / 2);
+          const target = document.elementFromPoint(x, y);
+          if (target?.closest('.positioned-label') !== element || target.closest('.move-handle')) {
+            throw new Error('El gesto debe empezar sobre la tarjeta visible');
+          }
+          return { x, y };
+        });
         const touch = await context.newCDPSession(page);
         await touch.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
           touchPoints: [{ x, y }],
         });
-        for (const distance of [25, 50, 75]) {
+        for (const distance of [20, 40, 60, 80, 100]) {
           await touch.send('Input.dispatchTouchEvent', {
             type: 'touchMove',
             touchPoints: [{ x: x - distance, y }],
           });
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
         }
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await page.waitForFunction(
