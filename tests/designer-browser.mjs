@@ -388,7 +388,7 @@ try {
         await chooser.getByLabel('Elegir columnas').click();
         assert.equal(await menu.isVisible(), false);
       }
-      await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
+      await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
       const release = page.locator('.settings-release');
       if (width === 360 || width === 1280) {
         const model = page.getByLabel('Modelo de jukebox', { exact: true });
@@ -404,8 +404,9 @@ try {
         await model.selectOption('1455-D');
         assert.equal(await cardWidth.inputValue(), '80');
         assert.equal(await cardHeight.inputValue(), '25');
-        const mask = page.getByRole('checkbox', { name: 'Máscara del portatarjetas' });
+        const mask = page.getByRole('radio', { name: 'Trapezoidal', exact: true });
         await mask.check();
+        await page.getByRole('button', { name: 'Guardar jukebox' }).click();
         await page
           .locator('.panel.settings')
           .screenshot({ path: `.test-artifacts/rockola-ajustes-${width}.png` });
@@ -528,11 +529,12 @@ try {
           );
         }
         await gap.fill(previousGap);
-        await rail.getByRole('button', { name: 'Ajustes del proyecto', exact: true }).click();
-        await mask.uncheck();
+        await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
+        await page.getByRole('radio', { name: 'Sin máscara', exact: true }).check();
         await model.selectOption('');
         await cardWidth.fill(manualSize[0]);
         await cardHeight.fill(manualSize[1]);
+        await page.getByRole('button', { name: 'Guardar jukebox' }).click();
       }
       const { version } = JSON.parse(await readFile('package.json', 'utf8'));
       assert.equal(
@@ -541,6 +543,9 @@ try {
       );
       await release.getByText('Cambios recientes', { exact: true }).click();
       assert.ok(await release.locator('li').first().isVisible());
+      await release.getByText('Ver historial completo', { exact: true }).click();
+      assert.equal(await release.getByRole('heading', { name: /7\.0\.1 ·/ }).count(), 1);
+      await release.getByText('Ver historial completo', { exact: true }).click();
       if (width === 360)
         await release.screenshot({
           path: '.test-artifacts/version-movil.png',
@@ -1628,6 +1633,64 @@ try {
         await editor.locator('.designer-drawing svg text').first().getAttribute('font-family'),
         'Courier Prime',
       );
+      await editor.getByRole('button', { name: 'Cerrar editor de plantilla', exact: true }).click();
+      await editor.waitFor({ state: 'detached' });
+      if (width === 360 || width === 1280) {
+        await rail.getByRole('button', { name: 'Ajustes', exact: true }).click();
+        await page.getByRole('button', { name: 'Nueva jukebox', exact: true }).click();
+        await page.getByLabel('Nombre de la jukebox').fill('Jukebox rectangular');
+        await page.getByLabel('Ancho de la etiqueta · mm').fill('70');
+        await page.getByLabel('Alto de la etiqueta · mm').fill('30');
+        await page.getByRole('radio', { name: 'Rectangular', exact: true }).check();
+        const margin = page.getByLabel('Margen interior por lado · mm');
+        assert.equal(await margin.inputValue(), '4');
+        await margin.fill('5');
+        await page.getByRole('button', { name: 'Guardar jukebox', exact: true }).click();
+        await page.locator('.panel.settings').screenshot({
+          path: `.test-artifacts/perfiles-jukebox-${width}.png`,
+          animations: 'disabled',
+          style: '.v-snackbar { visibility: hidden }',
+        });
+        await rail.getByRole('button', { name: /Composici[oó]n/ }).click();
+        await page.getByRole('button', { name: 'Nueva composición', exact: true }).click();
+        await page
+          .getByLabel('Jukebox para la nueva composición')
+          .selectOption({ label: 'Jukebox rectangular' });
+        await page.getByRole('button', { name: 'Crear composición', exact: true }).click();
+        const profile = page.getByLabel('Jukebox de la composición');
+        assert.equal(await profile.locator('option:checked').textContent(), 'Jukebox rectangular');
+        await page.getByRole('button', { name: 'Insertar discos', exact: true }).click();
+        await page.locator('.picker-list input:not(:disabled)').first().check();
+        await page.getByRole('button', { name: 'Insertar 1', exact: true }).click();
+        const placed = page.locator('.composition-viewport .positioned-svg').first();
+        await placed.locator('[data-holder-outline]').waitFor();
+        assert.equal(await placed.locator('svg').first().getAttribute('width'), '70mm');
+        assert.match(await placed.locator('[data-holder-outline]').getAttribute('d'), /Q/);
+        await page.getByLabel('Zoom de composición').selectOption('1.5');
+        await page.locator('.composition-manager').screenshot({
+          path: `.test-artifacts/jukebox-en-composicion-${width}.png`,
+        });
+        if (width === 1280) {
+          await placed.locator('text[data-card-title="a"]').first().dblclick({ timeout: 8000 });
+          const dialog = page.locator('.card-form-modal');
+          await dialog.getByLabel('Canción A', { exact: true }).fill('Título de prueba');
+          assert.equal(await dialog.getByLabel('Canción B', { exact: true }).count(), 0);
+          await dialog.getByLabel('Desplazamiento horizontal · mm').fill('2');
+          await dialog.screenshot({ path: '.test-artifacts/titulo-por-tarjeta.png' });
+          await dialog.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+          const savedTitle = await page.evaluate(() => {
+            const state = JSON.parse(localStorage.getItem('title-studio-v3'));
+            const item = state.compositions.find((c) => c.id === state.activeComposition).items[0];
+            const original = state.collections
+              .flatMap((c) => c.cards)
+              .find((c) => c.id === item.cardId);
+            return { text: item.text.a, offset: item.titleOffsets.a, original: original.a };
+          });
+          assert.equal(savedTitle.text, 'Título de prueba');
+          assert.equal(savedTitle.offset, 2);
+          assert.notEqual(savedTitle.original, savedTitle.text);
+        }
+      }
       assert.deepEqual(errors, [], 'Sin errores de ejecución Vue');
       console.log(
         `PASS: editor real, importación, historial, guardado y medidas a ${width} px (${((performance.now() - start) / 1000).toFixed(1)} s)`,

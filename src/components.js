@@ -322,7 +322,7 @@ globalThis.StudioComponents = {
     </label>`,
   },
   RecordFields: {
-    props: { record: Object, genres: Array, overflow: Object, original: Object },
+    props: { record: Object, genres: Array, overflow: Object, original: Object, onlyTitle: String },
     methods: {
       isCustom(key) {
         return this.original && String(this.record[key] || '') !== String(this.original[key] || '');
@@ -335,16 +335,17 @@ globalThis.StudioComponents = {
         return messages.join(' ');
       },
     },
-    template: `<div class="record-fields">
+    template: `<div class="record-fields" :class="{ 'single-title': onlyTitle }">
       <div class="record-core">
         <label v-for="field in [
           {key:'artist', label:'Artista A', aria:'Artista A', placeholder:'Artista A'},
           {key:'artistB', label:'Artista B', aria:'Artista B', placeholder:'Opcional'},
           {key:'a', label:'Título cara A', aria:'Canción A', placeholder:'Título de la cara A'},
           {key:'b', label:'Título cara B', aria:'Canción B', placeholder:'Título de la cara B'}
-        ]" :key="field.key">{{ field.label }}
+        ].filter(field => !onlyTitle || field.key === onlyTitle)" :key="field.key">{{ field.label }}
           <span class="record-input-wrap" :class="{'has-restore': isCustom(field.key), 'has-overflow': overflow?.[field.key]}">
             <input v-model="record[field.key]" :aria-label="field.aria" maxlength="300"
+              :data-title-input="onlyTitle || null"
               :placeholder="field.placeholder" :class="{'long-value': overflow?.[field.key]}"
               :title="fieldHint(field.key)" :aria-description="fieldHint(field.key)" />
             <button v-if="isCustom(field.key)" type="button" class="field-restore"
@@ -353,7 +354,7 @@ globalThis.StudioComponents = {
           </span>
         </label>
       </div>
-      <details class="record-metadata"><summary>Datos musicales y selección</summary>
+      <details v-if="!onlyTitle" class="record-metadata"><summary>Datos musicales y selección</summary>
         <genre-select v-model="record.category" :genres="genres"></genre-select>
         <label>Velocidad del disco<select v-model="record.rpm" aria-label="Velocidad del disco"><option>33 RPM</option><option>45 RPM</option><option>78 RPM</option></select></label>
         <label>Número de selección<input v-model="record.number" aria-label="Número de selección" maxlength="60" /></label>

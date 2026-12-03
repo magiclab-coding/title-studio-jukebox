@@ -474,14 +474,82 @@ const rockOlaModels = [
   '1475ST (Tempo I)',
 ];
 const rockOlaSize = { width: 80, height: 25 };
+const defaultJukeboxId = 'jukebox-default';
+function normalizeJukebox(profile) {
+  const jukeboxModel = rockOlaModels.includes(profile.jukeboxModel) ? profile.jukeboxModel : '';
+  const width = jukeboxModel
+    ? rockOlaSize.width
+    : Math.max(25, Math.min(190, Number(profile.width) || 76));
+  const height = jukeboxModel
+    ? rockOlaSize.height
+    : Math.max(12, Math.min(150, Number(profile.height) || 38));
+  const mask = ['none', 'trapezoid', 'rectangle'].includes(profile.mask)
+    ? profile.mask
+    : profile.holderMask && jukeboxModel
+      ? 'trapezoid'
+      : 'none';
+  return {
+    id: profile.id,
+    name:
+      String(profile.name || 'Mi jukebox')
+        .trim()
+        .slice(0, 100) || 'Mi jukebox',
+    jukeboxModel,
+    width,
+    height,
+    mask,
+    inset: Math.max(
+      0,
+      Math.min((Math.min(width, height) - 1) / 2, Number(profile.inset ?? 4) || 0),
+    ),
+  };
+}
+function readJukeboxes(settings) {
+  const profiles = Array.isArray(settings.jukeboxes) ? settings.jukeboxes : [];
+  const ids = new Set();
+  const unique = profiles.filter((profile) => {
+    if (!profile || typeof profile.id !== 'string' || !profile.id || ids.has(profile.id))
+      return false;
+    ids.add(profile.id);
+    return true;
+  });
+  return (unique.length ? unique : [{ ...settings, id: defaultJukeboxId }]).map(normalizeJukebox);
+}
 // Contorno amarillo del SVG de referencia, en su viewBox original.
 const rockOlaOpening =
   'M483.21 30.69c-3.5,-5.99 -9.16,-9.67 -16.23,-9.67l-404.93 0c-10.18,0 -18.44,8.26 -18.44,18.44 0,4.19 1.11,6.83 3.14,10.29l60.37 103.35c4.1,7.02 8,11.75 17.19,11.75l405.3 0c10.18,0 18.44,-8.26 18.44,-18.44 0,-4.06 -1.32,-7.96 -3.77,-11.18l-61.06 -104.54z';
 function holderMaskActive(settings) {
-  return settings.holderMask === true && rockOlaModels.includes(settings.jukeboxModel);
+  return settings.mask
+    ? settings.mask !== 'none'
+    : settings.holderMask === true && rockOlaModels.includes(settings.jukeboxModel);
+}
+const titleOffset = (value) =>
+  Math.round(Math.max(-10, Math.min(10, Number(value) || 0)) * 10) / 10;
+const titleShift = (card, field, settings) =>
+  ['a', 'b'].includes(field) ? (titleOffset(card.titleOffsets?.[field]) * 300) / settings.width : 0;
+function holderOpening(settings, bottom) {
+  if (settings.mask !== 'rectangle')
+    return {
+      path: rockOlaOpening,
+      width: 591.54,
+      height: 185.87,
+      transform: `scale(${300 / 591.54} ${bottom / 185.87})`,
+    };
+  const scale = 300 / settings.width;
+  const inset = settings.inset * scale;
+  const right = 300 - inset;
+  const lower = bottom - inset;
+  const r = Math.min(2 * scale, (right - inset) / 2, (lower - inset) / 2);
+  return {
+    width: 300,
+    height: bottom,
+    transform: '',
+    path: `M${inset + r} ${inset}H${right - r}Q${right} ${inset} ${right} ${inset + r}V${lower - r}Q${right} ${lower} ${right - r} ${lower}H${inset + r}Q${inset} ${lower} ${inset} ${lower - r}V${inset + r}Q${inset} ${inset} ${inset + r} ${inset}Z`,
+  };
 }
 let holderClipId = 0;
-function makeSvg(card, settings, holderView) {
+const holderClipKeys = new Map();
+function makeSvg(card, settings, holderView, holderKey) {
   const svg = makeCardArtwork(card, settings);
   const composition = holderView === 'composition';
   if (!composition && holderView !== 'print-preview') return svg;
@@ -490,13 +558,15 @@ function makeSvg(card, settings, holderView) {
     ? `<rect data-card-edge="" width="300" height="${bottom}" fill="none" stroke="#9ca39f" stroke-width="0.75" vector-effect="non-scaling-stroke" aria-hidden="true"/>`
     : '';
   if (!holderMaskActive(settings)) return svg.slice(0, -6) + edge + '</svg>';
-  const transform = `scale(${300 / 591.54} ${bottom / 185.87})`;
-  const outline = `<path data-holder-outline="" d="${rockOlaOpening}" transform="${transform}" fill="none" stroke="#dc7a24" stroke-width="1" vector-effect="non-scaling-stroke" aria-hidden="true"/>`;
+  const opening = holderOpening(settings, bottom);
+  const outline = `<path data-holder-outline="" d="${opening.path}" transform="${opening.transform}" fill="none" stroke="#dc7a24" stroke-width="1" vector-effect="non-scaling-stroke" aria-hidden="true"/>`;
   if (!composition) return svg.slice(0, -6) + outline + '</svg>';
-  const id = 'holder-window-' + ++holderClipId;
+  // Mantiene el SVG estable mientras Vue actualiza controles alrededor de la tarjeta.
+  if (holderKey && !holderClipKeys.has(holderKey)) holderClipKeys.set(holderKey, ++holderClipId);
+  const id = 'holder-window-' + (holderKey ? holderClipKeys.get(holderKey) : ++holderClipId);
   const start = svg.indexOf('>') + 1;
   const artwork = svg.slice(start, -6);
-  const outside = `d="M0 0H591.54V185.87H0Z ${rockOlaOpening}" transform="${transform}"`;
+  const outside = `d="M0 0H${opening.width}V${opening.height}H0Z ${opening.path}" transform="${opening.transform}"`;
   const warning = artwork.replace(/<text\b[^>]*\bdata-holder-text="true"[^>]*>/g, (tag) =>
     tag.replace(/\bfill="[^"]*"/, 'fill="#a32135" visibility="visible"'),
   );
@@ -544,7 +614,8 @@ function updateHolderAlert(element) {
     .setAttribute('visibility', obscured ? 'visible' : 'hidden');
 }
 function makeCardArtwork(c, settings) {
-  if (c.customDesign) return StudioTemplateTools.render(c, settings, { fit: fitLabelText });
+  if (c.customDesign)
+    return StudioTemplateTools.render(c, settings, { fit: fitLabelText, titleShift });
   const paper = cardPaint(c.paper, '#ffffff');
   const ink = c.ink === 'auto' ? StudioColorTools.automaticInk(paper) : cardPaint(c.ink, '#005bbb');
   const artistInk =
@@ -563,14 +634,16 @@ function makeCardArtwork(c, settings) {
   const artistPx = c.artistPx ?? (19 * (+c.artistSize || 100)) / 100;
   // El dibujo mantiene el tamaño y solo acorta cuando los glifos exceden el ancho.
   const tx = (text, y, px, family = font, fill = ink) => {
+    const field = { 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y];
     const available = labelAvailable(c.style, y === 75);
     const size = +px || 20;
     const fitted = fitLabelText(text, family, size, available);
     const binding = c.designBindings
-      ? `data-disc-field="${{ 37: 'a', 75: 'artist', 112: 'b', 13: 'category', 139: 'rpm' }[y]}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
+      ? `data-disc-field="${field}" data-disc-width="${available}" ${y === 75 && c.style === 'lines' ? 'data-disc-background="paper" ' : ''}`
       : '';
     const holderText = [37, 75, 112].includes(y) && fitted.text && fill !== 'transparent';
-    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}x="150" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
+    const title = field === 'a' || field === 'b';
+    return `<text ${binding}${holderText ? 'data-holder-text="true" ' : ''}${title ? `data-card-title="${field}" ` : ''}x="${150 + titleShift(c, field, settings)}" y="${y * sy}" text-anchor="middle" dominant-baseline="middle" font-family="${esc(family)}" font-size="${size}px" font-weight="400" fill="${fill}">${esc(fitted.text)}</text>`;
   };
   // Las fuentes se incrustan también en el SVG: la exportación y el PDF usan el mismo dibujo.
   const fontCss = [...new Set([font, artistFont])]
@@ -775,11 +848,9 @@ createApp({
       bleed: false,
       ...saved?.settings,
     });
-    const usesHolderMask = computed(() => holderMaskActive(settings.value));
-    function setJukeboxModel(model) {
-      settings.value.jukeboxModel = model;
-      if (rockOlaModels.includes(model)) Object.assign(settings.value, rockOlaSize);
-    }
+    const initialLegacySettings = { ...settings.value };
+    const needsProfileMigration = !!saved && !settings.value.jukeboxes?.length;
+    settings.value.jukeboxes = readJukeboxes(settings.value);
     const compositions = ref(
         saved?.compositions || [{ id: uid(), name: 'Composición 1', items: [] }],
       ),
@@ -788,6 +859,78 @@ createApp({
     const composition = computed(() =>
       compositions.value.find((c) => c.id === activeComposition.value),
     );
+    function profileFor(c) {
+      return (
+        settings.value.jukeboxes.find((profile) => profile.id === c?.jukeboxId) ||
+        settings.value.jukeboxes[0]
+      );
+    }
+    function assignLegacyProfiles(list) {
+      for (const c of list) c.jukeboxId = profileFor(c).id;
+    }
+    assignLegacyProfiles(compositions.value);
+    const effectiveSettings = computed(() => ({
+      ...settings.value,
+      ...profileFor(composition.value),
+    }));
+    const usesHolderMask = computed(() => holderMaskActive(effectiveSettings.value));
+    const editingJukeboxId = ref(profileFor(composition.value).id);
+    const jukeboxDraft = ref({ ...profileFor(composition.value) });
+    const compositionDialog = ref(false);
+    const newCompositionJukebox = ref(profileFor(composition.value).id);
+    const titleTarget = ref('');
+    const titleOffsetDraft = ref(0);
+    function selectJukebox(id) {
+      editingJukeboxId.value = id;
+      const profile = settings.value.jukeboxes.find((profile) => profile.id === id);
+      jukeboxDraft.value = profile
+        ? { ...profile }
+        : {
+            id: '',
+            name: '',
+            jukeboxModel: '',
+            width: 76,
+            height: 38,
+            mask: 'none',
+            inset: 4,
+          };
+    }
+    function setJukeboxModel(model) {
+      const draft = jukeboxDraft.value;
+      draft.jukeboxModel = model;
+      if (rockOlaModels.includes(model)) Object.assign(draft, rockOlaSize);
+      if (model === '1455-D') draft.mask = 'trapezoid';
+    }
+    function saveJukebox() {
+      if (!jukeboxDraft.value.name.trim()) return;
+      const profile = normalizeJukebox({
+        ...jukeboxDraft.value,
+        id: editingJukeboxId.value || uid(),
+      });
+      const index = settings.value.jukeboxes.findIndex((entry) => entry.id === profile.id);
+      if (index >= 0) settings.value.jukeboxes[index] = profile;
+      else settings.value.jukeboxes.push(profile);
+      selectJukebox(profile.id);
+      notify('Jukebox guardada');
+    }
+    function deleteJukebox() {
+      const id = editingJukeboxId.value;
+      const remaining = settings.value.jukeboxes.filter((profile) => profile.id !== id);
+      const replacement = remaining[0];
+      if (!id || !replacement) return;
+      const assigned = compositions.value.filter((c) => c.jukeboxId === id);
+      const reassignment = assigned.length
+        ? ` Sus ${assigned.length} composiciones pasarán a «${replacement.name}».`
+        : '';
+      if (!window.confirm('¿Eliminar esta jukebox?' + reassignment)) return;
+      settings.value.jukeboxes = remaining;
+      for (const c of assigned) c.jukeboxId = replacement.id;
+      selectJukebox(replacement.id);
+    }
+    function openCompositionDialog() {
+      newCompositionJukebox.value = profileFor(composition.value).id;
+      compositionDialog.value = true;
+    }
     const allCards = computed(() => collections.value.flatMap((c) => c.cards));
     const assignedSelectionsOnLoad = fillMissingSelections(allCards.value);
     // Los colores propios forman parte de los ajustes y de las copias JSON.
@@ -858,7 +1001,15 @@ createApp({
       );
     const renderedCard = (i) => {
       const c = allCards.value.find((c) => c.id === i.cardId);
-      return c ? { ...c, ...i.appearance, ...labelContent(c, i.text), displayText: {} } : null;
+      return c
+        ? {
+            ...c,
+            ...i.appearance,
+            ...labelContent(c, i.text),
+            displayText: {},
+            titleOffsets: i.titleOffsets,
+          }
+        : null;
     };
     const compositionCards = computed(
       () => composition.value?.items.map(renderedCard).filter(Boolean) || [],
@@ -1019,7 +1170,7 @@ createApp({
           notify('No se pudo guardar. Descarga una copia JSON.');
         }
       },
-      { deep: true, immediate: assignedSelectionsOnLoad },
+      { deep: true, immediate: assignedSelectionsOnLoad || needsProfileMigration },
     );
     reportRepeatedSelections();
     watch(activeCollection, () => {
@@ -1048,7 +1199,10 @@ createApp({
       activeCollection.value = s.activeCollection || s.collections[0].id;
       activeComposition.value = s.activeComposition || compositions.value[0]?.id;
       settings.value = { ...settings.value, ...s.settings };
-      migrateRockOlaGrid(compositions.value);
+      settings.value.jukeboxes = readJukeboxes(s.settings || settings.value);
+      assignLegacyProfiles(compositions.value);
+      migrateLegacyGrid(s.settings, compositions.value);
+      selectJukebox(profileFor(composition.value).id);
       printSource.value = ['collection', 'composition', 'selected'].includes(s.printSource)
         ? s.printSource
         : 'collection';
@@ -1100,10 +1254,16 @@ createApp({
       collections.value = collections.value.filter((c) => c.id !== activeCollection.value);
       activeCollection.value = collections.value[0].id;
     }
-    function newComposition() {
-      const c = { id: uid(), name: 'Composición ' + (compositions.value.length + 1), items: [] };
+    function newComposition(jukeboxId = profileFor(composition.value).id) {
+      const c = {
+        id: uid(),
+        name: 'Composición ' + (compositions.value.length + 1),
+        items: [],
+        jukeboxId,
+      };
       compositions.value.push(c);
       activeComposition.value = c.id;
+      compositionDialog.value = false;
     }
     function deleteComposition() {
       compositions.value = compositions.value.filter((c) => c.id !== activeComposition.value);
@@ -1119,27 +1279,27 @@ createApp({
     }
     // --- Correspondencia entre huecos y coordenadas físicas ---
     // Las posiciones se almacenan en milímetros; el zoom solo cambia su presentación.
-    function slotPosition(index) {
-      const k = index % capacity.value;
+    function positionInGrid(index, { cols, rows, margin, gap, width, height }) {
+      const count = cols * rows;
+      const k = index % count;
       return {
-        page: Math.floor(index / capacity.value),
-        x:
-          settings.value.margin +
-          (k % Math.max(1, printCols.value)) * (settings.value.width + settings.value.gap),
-        y:
-          settings.value.margin +
-          Math.floor(k / Math.max(1, printCols.value)) *
-            (settings.value.height + settings.value.gap),
+        page: Math.floor(index / count),
+        x: margin + (k % cols) * (width + gap),
+        y: margin + Math.floor(k / cols) * (height + gap),
       };
     }
+    const slotPosition = (index) =>
+      positionInGrid(index, gridLayout(profileFor(composition.value)));
     function slotIndex(item) {
       return (
         (item.page || 0) * capacity.value +
         Math.round(
-          (item.y - settings.value.margin) / (settings.value.height + settings.value.gap),
+          (item.y - settings.value.margin) / (effectiveSettings.value.height + settings.value.gap),
         ) *
           Math.max(1, printCols.value) +
-        Math.round((item.x - settings.value.margin) / (settings.value.width + settings.value.gap))
+        Math.round(
+          (item.x - settings.value.margin) / (effectiveSettings.value.width + settings.value.gap),
+        )
       );
     }
     // La inserción múltiple ocupa los primeros huecos libres sin cerrar otros huecos.
@@ -1240,7 +1400,7 @@ createApp({
       editorDialog.value = false;
       deleteDialog.value = false;
     });
-    function selectCard(id) {
+    function selectCard(id, showActions = true) {
       if (suppressCardClick) return;
       const item =
         composition.value?.items.find((i) => i.id === id) ||
@@ -1248,7 +1408,7 @@ createApp({
       selectedItemId.value = item?.id || null;
       selected.value = item?.cardId || id;
       const key = item?.id || id;
-      actionCardId.value = actionCardId.value === key ? null : key;
+      actionCardId.value = showActions && actionCardId.value !== key ? key : null;
     }
     // Alternativa táctil al arrastre: elegir la tarjeta y después su destino.
     function beginMove() {
@@ -1261,12 +1421,27 @@ createApp({
       moveItem(movingItemId.value, index);
       movingItemId.value = null;
     }
-    function slotClick(slot) {
+    let titleClickTimer;
+    function slotClick(slot, event) {
+      if (titleClickTimer !== undefined) clearTimeout(titleClickTimer);
       if (movingItemId.value) {
         moveToSlot(slot.index);
         return;
       }
-      if (slot.item) selectCard(slot.item.id);
+      if (
+        slot.item &&
+        event?.pointerType !== 'touch' &&
+        event?.target.closest('text[data-card-title]')
+      ) {
+        const id = slot.item.id;
+        const actionsVisible = actionCardId.value === id;
+        selectCard(id, false);
+        // El menú de acciones puede cubrir el título antes del segundo clic.
+        if (!actionsVisible)
+          titleClickTimer = setTimeout(() => {
+            if (selectedItemId.value === id && !editorDialog.value) actionCardId.value = id;
+          }, 500);
+      } else if (slot.item) selectCard(slot.item.id);
       else createAtSlot(slot.index);
     }
     // La búsqueda reúne discos de cualquier lista de discos sin cambiar la lista de discos activa.
@@ -1493,6 +1668,7 @@ createApp({
     }
     // El borrador separa los cambios pendientes del disco y de su posición.
     function openCardEditor(action = 'edit') {
+      titleTarget.value = '';
       editorContext.value = view.value === 'collection' ? 'discs' : 'composition';
       editorMode.value = action;
       editorSource.value = currentItem.value?.id || current.value.id;
@@ -1503,10 +1679,30 @@ createApp({
       editorDialog.value = true;
       actionCardId.value = null;
     }
+    function openTitleEditor(event, item) {
+      const field = event.target.closest('text[data-card-title]')?.dataset.cardTitle;
+      if (!['a', 'b'].includes(field) || event.target.closest('.holder-warning')) return;
+      clearTimeout(titleClickTimer);
+      selectCard(item.id);
+      openCardEditor();
+      titleTarget.value = field;
+      titleOffsetDraft.value = titleOffset(item.titleOffsets?.[field]);
+    }
+    function focusTitleEditor() {
+      if (titleTarget.value) document.querySelector('.card-form-modal [data-title-input]')?.focus();
+    }
+    const titleEditorPreview = computed(() => ({
+      ...draft.value,
+      titleOffsets: {
+        ...currentItem.value?.titleOffsets,
+        [titleTarget.value]: titleOffset(titleOffsetDraft.value),
+      },
+    }));
     function editCard() {
       openCardEditor('edit');
     }
     function createAtSlot(index) {
+      titleTarget.value = '';
       editorContext.value = 'composition';
       if (!validPrint.value || composition.value?.items.some((i) => slotIndex(i) === index)) return;
       pendingSlot.value = index;
@@ -1524,6 +1720,7 @@ createApp({
       actionCardId.value = null;
     }
     function openNewDisc() {
+      titleTarget.value = '';
       editorContext.value = 'discs';
       editorMode.value = 'create';
       insertMode.value = 'new';
@@ -1539,6 +1736,28 @@ createApp({
     }
     // Confirma por separado la creación del disco y la de su tarjeta en la composición.
     function saveCardEditor() {
+      if (
+        titleTarget.value &&
+        editorMode.value === 'edit' &&
+        editorContext.value === 'composition'
+      ) {
+        const item = composition.value?.items.find((entry) => entry.id === editorSource.value);
+        const original = allCards.value.find((card) => card.id === item?.cardId);
+        if (!original) return;
+        const field = titleTarget.value;
+        const title = String(draft.value[field] || '').trim();
+        const offset = titleOffset(titleOffsetDraft.value);
+        const text = { ...item.text };
+        const offsets = { ...item.titleOffsets };
+        if (title === String(original[field] || '')) delete text[field];
+        else text[field] = title;
+        if (offset) offsets[field] = offset;
+        else delete offsets[field];
+        item.text = text;
+        item.titleOffsets = offsets;
+        editorDialog.value = false;
+        return;
+      }
       if (
         editorMode.value === 'create' &&
         (editorContext.value === 'discs' || insertMode.value === 'new') &&
@@ -1601,6 +1820,7 @@ createApp({
           id: uid(),
           cardId: source.cardId,
           text: { ...source.text },
+          titleOffsets: source.titleOffsets && { ...source.titleOffsets },
           appearance: appearanceOf(draft.value),
           ...slotPosition(index),
         };
@@ -1695,20 +1915,29 @@ createApp({
       if (!item || item.cardId !== base.id || view.value === 'collection') return base;
       return new Proxy(base, {
         // Las copias del disco también deben enumerar las propiedades de su posición.
-        ownKeys: (target) => [...new Set([...Reflect.ownKeys(target), ...appearanceKeys])],
+        ownKeys: (target) => [
+          ...new Set([...Reflect.ownKeys(target), ...appearanceKeys, 'titleOffsets']),
+        ],
         getOwnPropertyDescriptor: (target, key) =>
           Reflect.getOwnPropertyDescriptor(target, key) ||
-          (appearanceKeys.includes(key)
-            ? { enumerable: true, configurable: true, writable: true, value: item.appearance[key] }
+          (appearanceKeys.includes(key) || key === 'titleOffsets'
+            ? {
+                enumerable: true,
+                configurable: true,
+                writable: true,
+                value: key === 'titleOffsets' ? item.titleOffsets : item.appearance[key],
+              }
             : undefined),
         get: (target, key) =>
           key === 'displayText'
             ? {}
-            : ['artist', 'artistB', 'a', 'b'].includes(key)
-              ? labelContent(target, item.text)[key]
-              : appearanceKeys.includes(key)
-                ? (item.appearance[key] ?? target[key])
-                : target[key],
+            : key === 'titleOffsets'
+              ? item.titleOffsets
+              : ['artist', 'artistB', 'a', 'b'].includes(key)
+                ? labelContent(target, item.text)[key]
+                : appearanceKeys.includes(key)
+                  ? (item.appearance[key] ?? target[key])
+                  : target[key],
         set: (target, key, value) => {
           if (appearanceKeys.includes(key)) item.appearance[key] = value;
           else target[key] = value;
@@ -1801,38 +2030,42 @@ createApp({
           (side) => Number.isFinite(side) && side >= 1 && side <= maxPaperSize,
         ),
     );
-    const dimensions = computed(() => {
-      const s = settings.value;
-      const d =
-        customPaper.value && paperSizeValid.value
-          ? [Math.min(s.paperWidth, s.paperHeight), Math.max(s.paperWidth, s.paperHeight)]
-          : { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[s.paper] || [210, 297];
+    function paperDimensions(s) {
+      const custom =
+        s.paper === 'custom' &&
+        [s.paperWidth, s.paperHeight].every(
+          (side) => Number.isFinite(side) && side >= 1 && side <= maxPaperSize,
+        );
+      const d = custom
+        ? [Math.min(s.paperWidth, s.paperHeight), Math.max(s.paperWidth, s.paperHeight)]
+        : { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4] }[s.paper] || [210, 297];
       return s.orientation === 'landscape' ? [d[1], d[0]] : d;
-    });
+    }
+    const dimensions = computed(() => paperDimensions(settings.value));
+    const gridCount = (extent, card, margin, gap) =>
+      Math.max(0, Math.floor((extent - 2 * margin + gap) / (card + gap)));
     const printCols = computed(() =>
-      Math.max(
-        0,
-        Math.floor(
-          (dimensions.value[0] - 2 * settings.value.margin + settings.value.gap) /
-            (settings.value.width + settings.value.gap),
-        ),
+      gridCount(
+        dimensions.value[0],
+        effectiveSettings.value.width,
+        settings.value.margin,
+        settings.value.gap,
       ),
     );
     const printRows = computed(() =>
-      Math.max(
-        0,
-        Math.floor(
-          (dimensions.value[1] - 2 * settings.value.margin + settings.value.gap) /
-            (settings.value.height + settings.value.gap),
-        ),
+      gridCount(
+        dimensions.value[1],
+        effectiveSettings.value.height,
+        settings.value.margin,
+        settings.value.gap,
       ),
     );
     const validPrint = computed(
       () =>
         paperSizeValid.value &&
-        Number.isFinite(+settings.value.width) &&
-        settings.value.width >= 25 &&
-        settings.value.height >= 12 &&
+        Number.isFinite(+effectiveSettings.value.width) &&
+        effectiveSettings.value.width >= 25 &&
+        effectiveSettings.value.height >= 12 &&
         settings.value.gap >= 0 &&
         settings.value.margin >= 0 &&
         printCols.value > 0 &&
@@ -1861,71 +2094,51 @@ createApp({
     // La compactación es explícita: quitar una tarjeta conserva su hueco.
     function reflow(target) {
       const comp = target?.items ? target : composition.value;
-      comp?.items.forEach((item, i) => {
-        const k = i % capacity.value;
-        Object.assign(item, {
-          page: Math.floor(i / capacity.value),
-          x:
-            settings.value.margin +
-            (k % Math.max(1, printCols.value)) * (settings.value.width + settings.value.gap),
-          y:
-            settings.value.margin +
-            Math.floor(k / Math.max(1, printCols.value)) *
-              (settings.value.height + settings.value.gap),
-        });
-      });
+      const grid = gridLayout(profileFor(comp));
+      comp?.items.forEach((item, i) => Object.assign(item, positionInGrid(i, grid)));
     }
     // Cambiar la hoja conserva el índice lógico de cada hueco, incluso si temporalmente no cabe.
-    const gridLayout = () => {
-      const { width, height, margin, gap } = settings.value;
+    const gridLayout = (profile, paper = settings.value) => {
+      const { width, height } = profile;
+      const { margin, gap } = paper;
+      const [x, y] = paperDimensions(paper);
       return {
         width: Number(width),
         height: Number(height),
         margin: Number(margin),
         gap: Number(gap),
-        cols: Math.max(1, printCols.value),
-        rows: Math.max(1, printRows.value),
+        cols: Math.max(1, gridCount(x, Number(width), Number(margin), Number(gap))),
+        rows: Math.max(1, gridCount(y, Number(height), Number(margin), Number(gap))),
       };
     };
-    function remapGrid(compositions, { width, height, margin, gap, cols, rows }) {
-      for (const composition of compositions) {
-        for (const item of composition.items) {
-          const index =
-            (item.page || 0) * cols * rows +
-            Math.round((item.y - margin) / (height + gap)) * cols +
-            Math.round((item.x - margin) / (width + gap));
-          Object.assign(item, slotPosition(Math.max(0, index)));
-        }
+    function remapGrid(composition, previous, next) {
+      if (!previous || Object.keys(next).every((key) => previous[key] === next[key])) return;
+      const { width, height, margin, gap, cols, rows } = previous;
+      for (const item of composition.items) {
+        const index =
+          (item.page || 0) * cols * rows +
+          Math.round((item.y - margin) / (height + gap)) * cols +
+          Math.round((item.x - margin) / (width + gap));
+        Object.assign(item, positionInGrid(Math.max(0, index), next));
       }
     }
-    function migrateRockOlaGrid(compositions) {
-      const { jukeboxModel, width, height } = settings.value;
-      if (!rockOlaModels.includes(jukeboxModel)) return;
-      if (width === rockOlaSize.width && height === rockOlaSize.height) return;
-      const previous = gridLayout();
-      Object.assign(settings.value, rockOlaSize);
-      if (previous.width > 0 && previous.height > 0) remapGrid(compositions, previous);
+    function migrateLegacyGrid(source, list) {
+      if (!source || source.jukeboxes?.length || !rockOlaModels.includes(source.jukeboxModel))
+        return;
+      if (!(source.width > 0 && source.height > 0)) return;
+      const old = gridLayout(source, { ...settings.value, ...source });
+      for (const c of list) remapGrid(c, old, gridLayout(profileFor(c)));
     }
-    migrateRockOlaGrid(compositions.value);
-    let lastGrid = gridLayout();
-    watch(
-      [
-        () => dimensions.value[0],
-        () => dimensions.value[1],
-        () => settings.value.width,
-        () => settings.value.height,
-        () => settings.value.margin,
-        () => settings.value.gap,
-      ],
-      () => {
-        const next = gridLayout();
-        if (next.width >= 25 && next.height >= 12 && next.margin >= 0 && next.gap >= 0) {
-          if (!hydrating) remapGrid(compositions.value, lastGrid);
-          lastGrid = next;
+    migrateLegacyGrid(initialLegacySettings, compositions.value);
+    const grids = () => new Map(compositions.value.map((c) => [c.id, gridLayout(profileFor(c))]));
+    watch(grids, (next, previous) => {
+      if (!hydrating)
+        for (const c of compositions.value) {
+          const layout = next.get(c.id);
+          if (layout.margin >= 0 && layout.gap >= 0) remapGrid(c, previous.get(c.id), layout);
         }
-        printPage.value = 1;
-      },
-    );
+      printPage.value = 1;
+    });
     // La cantidad de hojas depende del espacio real disponible y del zoom.
     const workspaceWidth = ref(0),
       workspaceHeight = ref(760);
@@ -1971,7 +2184,7 @@ createApp({
     const sheetStyle = computed(() => ({ aspectRatio: dimensions.value[0] / dimensions.value[1] }));
     const horizontalOffset = (cols) =>
       (dimensions.value[0] -
-        (cols * settings.value.width + Math.max(0, cols - 1) * settings.value.gap)) /
+        (cols * effectiveSettings.value.width + Math.max(0, cols - 1) * settings.value.gap)) /
         2 -
       settings.value.margin;
     const compositionOffset = computed(() => horizontalOffset(Math.max(1, printCols.value)));
@@ -1989,8 +2202,8 @@ createApp({
           100 +
         '%',
       top: (i.y / dimensions.value[1]) * 100 + '%',
-      width: (settings.value.width / dimensions.value[0]) * 100 + '%',
-      height: (settings.value.height / dimensions.value[1]) * 100 + '%',
+      width: (effectiveSettings.value.width / dimensions.value[0]) * 100 + '%',
+      height: (effectiveSettings.value.height / dimensions.value[1]) * 100 + '%',
     });
     const placedItems = computed(
       () =>
@@ -2104,7 +2317,7 @@ createApp({
           }
         });
         const r = sheets[best].getBoundingClientRect(),
-          s = settings.value;
+          s = effectiveSettings.value;
         const col = Math.max(
           0,
           Math.min(
@@ -2337,7 +2550,7 @@ createApp({
     const allNavigation = [
       ...navigation,
       { id: 'transfer', icon: '⇅', name: 'Importar y exportar' },
-      { id: 'settings', icon: '⚙', name: 'Ajustes del proyecto' },
+      { id: 'settings', icon: '⚙', name: 'Ajustes' },
     ];
     // --- Copias transportables y exportación de listas de discos ---
     function saveEverything() {
@@ -2603,8 +2816,13 @@ createApp({
             throw Error('Listas de discos no válidas');
           restore(s);
         } else if (s.kind === 'settings') {
+          const previous = grids();
           settings.value = { ...settings.value, ...s.settings };
-          migrateRockOlaGrid([]);
+          settings.value.jukeboxes = readJukeboxes(s.settings || settings.value);
+          assignLegacyProfiles(compositions.value);
+          for (const c of compositions.value)
+            remapGrid(c, previous.get(c.id), gridLayout(profileFor(c)));
+          selectJukebox(profileFor(composition.value).id);
         } else if (s.kind === 'composition') {
           // Una copia parcial remapea referencias para evitar colisiones con los discos existentes.
           const idmap = new Map();
@@ -2629,8 +2847,33 @@ createApp({
               }))
               .filter((i) => i.cardId),
           };
-          settings.value = { ...settings.value, ...s.settings };
-          migrateRockOlaGrid([c]);
+          const previous = grids();
+          const projectProfiles = settings.value.jukeboxes;
+          const sourceSettings = {
+            ...settings.value,
+            ...s.settings,
+            jukeboxes: s.settings?.jukeboxes,
+          };
+          const sourceProfiles = readJukeboxes(sourceSettings);
+          const sourceProfile =
+            sourceProfiles.find((profile) => profile.id === c.jukeboxId) || sourceProfiles[0];
+          const identical = settings.value.jukeboxes.find((profile) =>
+            Object.keys(sourceProfile).every(
+              (key) => key === 'id' || profile[key] === sourceProfile[key],
+            ),
+          );
+          const targetProfile = identical || { ...sourceProfile, id: uid() };
+          settings.value = { ...settings.value, ...s.settings, jukeboxes: projectProfiles };
+          if (!identical) projectProfiles.push(targetProfile);
+          for (const existing of compositions.value) {
+            remapGrid(existing, previous.get(existing.id), gridLayout(profileFor(existing)));
+          }
+          c.jukeboxId = targetProfile.id;
+          const sourceGeometry =
+            !s.settings?.jukeboxes?.length && s.settings?.width > 0 && s.settings?.height > 0
+              ? s.settings
+              : sourceProfile;
+          remapGrid(c, gridLayout(sourceGeometry, sourceSettings), gridLayout(targetProfile));
           compositions.value.push(c);
           activeComposition.value = c.id;
         } else {
@@ -2655,7 +2898,7 @@ createApp({
     // --- Salida física en PDF ---
     // Congela contenido y medidas para que la salida no cambie mientras se genera.
     function printJob() {
-      const s = JSON.parse(JSON.stringify(settings.value)),
+      const s = { ...effectiveSettings.value },
         dims = [...dimensions.value],
         per = capacity.value;
       const pages = Array.from({ length: pageCount.value }, (_, i) =>
@@ -2705,11 +2948,12 @@ createApp({
               card,
               x:
                 settings.value.margin +
-                (k % Math.max(1, printCols.value)) * (settings.value.width + settings.value.gap),
+                (k % Math.max(1, printCols.value)) *
+                  (effectiveSettings.value.width + settings.value.gap),
               y:
                 settings.value.margin +
                 Math.floor(k / Math.max(1, printCols.value)) *
-                  (settings.value.height + settings.value.gap),
+                  (effectiveSettings.value.height + settings.value.gap),
             })),
     );
     const printHasGutters = computed(() => StudioPDF.hasGutters(settings.value));
@@ -2719,11 +2963,11 @@ createApp({
         : [],
     );
     const printMarks = computed(() => {
-      const s = settings.value;
+      const s = effectiveSettings.value;
       return validPrint.value ? StudioPDF.marks(s, dimensions.value, previewPageItems.value) : [];
     });
     const printBleeds = computed(() =>
-      StudioPDF.bleeds(settings.value, dimensions.value, previewPageItems.value),
+      StudioPDF.bleeds(effectiveSettings.value, dimensions.value, previewPageItems.value),
     );
     watch([printSource, activeComposition, activeCollection], () => (printPage.value = 1));
     watch(
@@ -2882,7 +3126,7 @@ createApp({
         return templatePreview(
           { ...t, ...(settings.value.templateDefaults?.[t.id] || {}) },
           c,
-          settings.value,
+          effectiveSettings.value,
           sampleMeta,
         );
       },
@@ -2925,6 +3169,11 @@ createApp({
       openCardEditor,
       saveCardEditor,
       editorOriginal,
+      titleTarget,
+      titleOffsetDraft,
+      titleEditorPreview,
+      openTitleEditor,
+      focusTitleEditor,
       editorOverflow,
       requestDelete,
       confirmDelete,
@@ -2961,7 +3210,7 @@ createApp({
       minZoom,
       maxZoom,
       zoomOptions,
-      releaseInfo: globalThis.StudioRelease || { version: '', recent: [] },
+      releaseInfo: globalThis.StudioRelease || { version: '', recent: [], history: [] },
       gestureEnd,
       moveItem,
       cardKey,
@@ -2976,6 +3225,15 @@ createApp({
       composition,
       compositionCards,
       newComposition,
+      openCompositionDialog,
+      compositionDialog,
+      newCompositionJukebox,
+      effectiveSettings,
+      editingJukeboxId,
+      jukeboxDraft,
+      selectJukebox,
+      saveJukebox,
+      deleteJukebox,
       deleteComposition,
       copyComposition,
       addToComposition,
@@ -3082,9 +3340,9 @@ createApp({
       remove,
       undo,
       mobileClose,
-      svg: (c, holderView) => {
+      svg: (c, holderView, holderKey) => {
         fontRevision.value;
-        return makeSvg(c, settings.value, holderView);
+        return makeSvg(c, effectiveSettings.value, holderView, holderKey);
       },
       applyAll: () => {
         const appearance = appearanceOf(styleAll.value ? batchStyle.value : current.value);
