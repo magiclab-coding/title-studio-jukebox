@@ -471,7 +471,9 @@
                                       inlineTitle?.id === slot.item.id && inlineTitle.field === 'b',
                                   }"
                                   v-holder-alert
-                                  v-html="compositionCardSvg(slot.item)"
+                                  v-html="
+                                    svg(slot.item.card, 'composition', 'slot-' + slot.item.id)
+                                  "
                                 ></div>
                                 <div
                                   v-if="inlineTitle?.id === slot.item.id"
