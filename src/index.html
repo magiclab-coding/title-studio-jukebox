@@ -358,7 +358,7 @@
                     </div>
                     <div
                       class="canvas pinch-surface"
-                      :class="{ 'drag-active': dragActive, 'pinch-enabled': pinchEnabled }"
+                      :class="{ 'drag-active': dragActive }"
                       @touchstart="startPinch($event, 'composition')"
                       @touchmove="movePinch"
                       @touchend="endPinch"
@@ -469,6 +469,9 @@
                                       inlineTitle?.id === slot.item.id && inlineTitle.field === 'a',
                                     'editing-title-b':
                                       inlineTitle?.id === slot.item.id && inlineTitle.field === 'b',
+                                    'editing-artist-center':
+                                      inlineTitle?.id === slot.item.id &&
+                                      inlineTitle.field === 'artistCenter',
                                   }"
                                   v-holder-alert
                                   v-html="
@@ -487,9 +490,11 @@
                                   <input
                                     v-model="inlineTitle.value"
                                     :aria-label="
-                                      inlineTitle.field === 'a'
-                                        ? 'Editar título cara A'
-                                        : 'Editar título cara B'
+                                      inlineTitle.field === 'artistCenter'
+                                        ? 'Editar artista central'
+                                        : inlineTitle.field === 'a'
+                                          ? 'Editar título cara A'
+                                          : 'Editar título cara B'
                                     "
                                     maxlength="300"
                                     @blur="finishInlineTitle(true)"
@@ -500,8 +505,11 @@
                                     type="button"
                                     tabindex="-1"
                                     class="inline-title-handle"
-                                    aria-label="Arrastrar el título en horizontal"
-                                    title="Arrastrar el título en horizontal"
+                                    :aria-label="
+                                      inlineTitle.field === 'artistCenter'
+                                        ? 'Arrastrar el artista en horizontal'
+                                        : 'Arrastrar el título en horizontal'
+                                    "
                                     @pointerdown.stop.prevent="startTitleDrag"
                                     @pointermove="moveTitleDrag"
                                     @pointerup="endTitleDrag"
@@ -623,9 +631,11 @@
                     <h3>
                       {{
                         titleTarget && editorMode === 'edit'
-                          ? titleTarget === 'a'
-                            ? 'Título cara A'
-                            : 'Título cara B'
+                          ? titleTarget === 'artistCenter'
+                            ? 'Artista central'
+                            : titleTarget === 'a'
+                              ? 'Título cara A'
+                              : 'Título cara B'
                           : editorMode === 'create'
                             ? editorContext === 'discs'
                               ? 'Nuevo disco'
@@ -743,16 +753,27 @@
                           v-holder-alert
                           v-html="svg(titleEditorPreview, 'composition', 'title-editor')"
                         ></div>
-                        <label>
-                          Desplazamiento horizontal · mm
+                        <div class="text-offset-control">
+                          <span class="text-offset-label">
+                            <label for="text-offset">Desplazamiento horizontal · mm</label>
+                            <output for="text-offset"
+                              >{{ titleOffsetDraft > 0 ? '+' : '' }}{{ titleOffsetDraft }}</output
+                            >
+                          </span>
                           <input
-                            type="number"
+                            id="text-offset"
+                            type="range"
+                            :aria-valuetext="titleOffsetDraft + ' mm'"
                             min="-10"
                             max="10"
                             step="0.1"
-                            v-model.number="titleOffsetDraft"
+                            :value="titleOffsetDraft"
+                            @input="titleOffsetDraft = $event.target.valueAsNumber"
                           />
-                        </label>
+                          <span class="text-offset-scale" aria-hidden="true">
+                            <span>−10</span><span>0</span><span>+10</span>
+                          </span>
+                        </div>
                       </template>
                     </template>
                   </div>
@@ -1762,8 +1783,7 @@
                     </div>
                     <div
                       v-if="paperSizeValid"
-                      class="print-sheet-viewport pinch-surface"
-                      :class="{ 'pinch-enabled': pinchEnabled }"
+                      class="print-sheet-viewport"
                       @touchstart="startPinch($event, 'print')"
                       @touchmove="movePinch"
                       @touchend="endPinch"

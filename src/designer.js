@@ -512,7 +512,7 @@
 
   const content = (e, card) =>
     e.field === 'artist'
-      ? [card.artist, card.artistB].filter(Boolean).join(' / ')
+      ? (card.artistCenter ?? [card.artist, card.artistB].filter(Boolean).join(' / '))
       : e.field === 'artistA'
         ? card.artist || ''
         : e.field
@@ -691,7 +691,11 @@
         shape =
           '<text data-text-layer="' +
           escape(e.id) +
-          (isSong(e) ? '" data-card-title="' + e.field : '') +
+          (e.field === 'artist'
+            ? '" data-card-title="artistCenter'
+            : isSong(e)
+              ? '" data-card-title="' + e.field
+              : '') +
           (m.text && textFill !== 'transparent' && (isSong(e) || isArtist(e))
             ? '" data-holder-text="true'
             : '') +
