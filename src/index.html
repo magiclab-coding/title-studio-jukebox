@@ -313,14 +313,36 @@
                           ▦</button
                         ><button
                           class="control-icon"
-                          @click="
-                            view = 'print';
-                            printSource = 'composition';
-                          "
-                          title="Preparar PDF de la composición"
-                          aria-label="Preparar PDF de la composición"
+                          @click="resetCardsDialog = true"
+                          :disabled="!compositionCards.length"
+                          title="Restablecer tarjetas"
+                          aria-label="Restablecer tarjetas"
                         >
-                          ▤
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            aria-hidden="true"
+                          >
+                            <path d="M3 11a9 9 0 1 1 2.8 7M3 5v6h6" />
+                          </svg></button
+                        ><button
+                          class="control-icon"
+                          @click="sortCompositionCards"
+                          :disabled="compositionCards.length < 2"
+                          title="Ordenar por número de disco"
+                          aria-label="Ordenar por número de disco"
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            aria-hidden="true"
+                          >
+                            <path d="M4 5h12M4 10h9M4 15h6M4 20h3M19 11v9m-3-3 3 3 3-3" />
+                          </svg>
                         </button>
                       </div>
                       <div>
@@ -445,6 +467,7 @@
                                 class="positioned-label"
                                 :class="{
                                   selected: selectedItemId === slot.item.id,
+                                  dragging: draggedCardId === slot.item.id,
                                   'actions-visible': actionCardId === slot.item.id,
                                   'first-column': slot.index % printCols === 0,
                                 }"
@@ -818,6 +841,32 @@
                 </section></v-dialog
               >
               <!-- Estilo de una posición o del borrador abierto. -->
+              <v-dialog v-model="resetCardsDialog" max-width="480">
+                <section class="panel delete-card-modal">
+                  <div class="dialog-heading">
+                    <h3>Restablecer tarjetas</h3>
+                    <button @click="resetCardsDialog = false" aria-label="Cerrar restablecimiento">
+                      ×
+                    </button>
+                  </div>
+                  <p>
+                    Se recuperarán el diseño, el estilo y los textos del disco. Los desplazamientos
+                    de texto volverán a cero. Puedes deshacer el cambio.
+                  </p>
+                  <div class="modal-footer reset-card-actions">
+                    <v-btn variant="text" @click="resetCardsDialog = false">Cancelar</v-btn>
+                    <v-btn
+                      v-if="currentItem"
+                      variant="outlined"
+                      @click="resetCompositionCards(false)"
+                      >Solo la seleccionada</v-btn
+                    >
+                    <v-btn color="primary" @click="resetCompositionCards(true)"
+                      >Todas las tarjetas</v-btn
+                    >
+                  </div>
+                </section>
+              </v-dialog>
               <v-dialog v-model="styleDialog" max-width="680" scrollable
                 ><section class="panel style-modal">
                   <div class="dialog-heading">

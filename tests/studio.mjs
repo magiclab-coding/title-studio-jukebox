@@ -1198,3 +1198,49 @@ await nextTick();
 assert.equal(app.printJob().s.width, 80);
 assert.equal(app.composition.value.items[0].x, 90);
 console.log('PASS: legacy Rock-Ola migration and independent composition profiles');
+
+// Orden natural entre hojas, sin tocar huecos ni personalizaciones.
+app.newComposition();
+await nextTick();
+const [discTen, discTwo, discThree] = app.collections.value.flatMap((group) => group.cards);
+discTen.number = 'B10';
+discTwo.number = 'B2';
+discThree.number = 'B3';
+app.addToComposition([discTen.id, discTwo.id, discThree.id]);
+const [ten, two, three] = app.composition.value.items;
+app.moveItem(three.id, app.printCols.value * app.printRows.value + 3);
+ten.text = { a: 'Título de esta posición' };
+ten.titleOffsets = { a: -2, artistCenter: 4 };
+ten.appearance.ink = '#224466';
+two.text = { artistCenter: 'Artista de esta posición' };
+two.appearance.artistPx = 29;
+await nextTick();
+const occupiedSlots = Array.from(app.composition.value.items, app.slotIndex);
+const originalDiscs = JSON.stringify(app.collections.value);
+app.sortCompositionCards();
+await nextTick();
+assert.deepEqual(
+  Array.from(app.compositionCards.value, (card) => card.number),
+  ['B2', 'B3', 'B10'],
+);
+assert.deepEqual(Array.from(app.composition.value.items, app.slotIndex), occupiedSlots);
+assert.equal(app.composition.value.items[2].id, ten.id);
+assert.equal(app.composition.value.items[2].titleOffsets.artistCenter, 4);
+app.selectedItemId.value = ten.id;
+app.resetCompositionCards(false);
+await nextTick();
+assert.equal(ten.appearance.ink, discTen.ink);
+assert.equal(ten.text, undefined);
+assert.equal(ten.titleOffsets, undefined);
+assert.equal(two.appearance.artistPx, 29);
+app.undo();
+await nextTick();
+assert.equal(app.composition.value.items[2].text.a, 'Título de esta posición');
+app.resetCompositionCards(true);
+await nextTick();
+assert.ok(app.composition.value.items.every((item) => !item.text && !item.titleOffsets));
+assert.deepEqual(Array.from(app.composition.value.items, app.slotIndex), occupiedSlots);
+assert.equal(JSON.stringify(app.collections.value), originalDiscs);
+console.log(
+  'PASS: natural ordering preserves occupied slots and individual/batch reset supports undo',
+);

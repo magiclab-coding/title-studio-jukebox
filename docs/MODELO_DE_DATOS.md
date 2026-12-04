@@ -36,6 +36,12 @@ Eliminar una posición deja el hueco y conserva el disco. Eliminar un disco
 retira sus referencias. Duplicar una tarjeta reutiliza el disco, pero copia
 su aspecto y textos a una posición independiente.
 
+**Restablecer tarjetas** copia la apariencia actual de cada disco y elimina las
+personalizaciones de texto y los desplazamientos de la posición. Se puede aplicar
+a una tarjeta o a toda la composición. **Ordenar por número de disco** redistribuye
+las tarjetas entre los huecos ocupados de todas las hojas. Ambas acciones se
+pueden deshacer.
+
 ## Persistencia y copias
 
 El estado usa el esquema JSON 5 y la clave de navegador `title-studio-v3`.
