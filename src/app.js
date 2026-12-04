@@ -1359,10 +1359,12 @@ createApp({
       styleAll = ref(false),
       batchStyle = ref(normalize({})),
       dragActive = ref(false),
+      draggedCardId = ref(null),
       dragEdge = ref(0);
     const actionCardId = ref(null),
       editorDialog = ref(false),
       deleteDialog = ref(false),
+      resetCardsDialog = ref(false),
       editorMode = ref('edit'),
       editorContext = ref('composition'),
       draft = ref(normalize({})),
@@ -1409,6 +1411,7 @@ createApp({
       extraPages.value = 0;
       editorDialog.value = false;
       deleteDialog.value = false;
+      resetCardsDialog.value = false;
     });
     function selectCard(id, showActions = true) {
       if (suppressCardClick) return;
@@ -2261,6 +2264,37 @@ createApp({
       const grid = gridLayout(profileFor(comp));
       comp?.items.forEach((item, i) => Object.assign(item, positionInGrid(i, grid)));
     }
+    function resetCompositionCards(all) {
+      const items = all ? composition.value?.items : [currentItem.value];
+      const originals = new Map(allCards.value.map((record) => [record.id, record]));
+      for (const item of items || []) {
+        const original = originals.get(item?.cardId);
+        if (!original) continue;
+        item.appearance = appearanceOf(original);
+        delete item.text;
+        delete item.titleOffsets;
+      }
+      resetCardsDialog.value = false;
+      actionCardId.value = null;
+      notify(all ? 'Tarjetas restablecidas' : 'Tarjeta restablecida');
+    }
+    function sortCompositionCards() {
+      const items = composition.value?.items;
+      if (!items || items.length < 2) return;
+      const positioned = [...items].sort((a, b) => slotIndex(a) - slotIndex(b));
+      const slots = positioned.map(slotIndex);
+      const numbers = new Map(allCards.value.map((record) => [record.id, record.number]));
+      positioned.sort((a, b) =>
+        (numbers.get(a.cardId) ?? '').localeCompare(numbers.get(b.cardId) ?? '', 'es', {
+          numeric: true,
+        }),
+      );
+      positioned.forEach((item, index) => Object.assign(item, slotPosition(slots[index])));
+      composition.value.items = positioned;
+      if (currentItem.value) composePage.value = currentItem.value.page;
+      actionCardId.value = null;
+      notify('Tarjetas ordenadas por número de disco');
+    }
     // Cambiar la hoja conserva el índice lógico de cada hueco, incluso si temporalmente no cabe.
     const gridLayout = (profile, paper = settings.value) => {
       const { width, height } = profile;
@@ -2426,6 +2460,59 @@ createApp({
       return true;
     }
     let cancelCardDrag;
+    let clearDragVisual;
+    // La copia fija sigue al puntero mientras las hojas y sus huecos se reorganizan.
+    function liftCard(element, card, event) {
+      const bounds = element.getBoundingClientRect?.();
+      if (!card || !bounds?.width || !bounds.height) return;
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const ghost = document.createElement('div');
+      ghost.className = 'card-drag-ghost';
+      ghost.setAttribute('aria-hidden', 'true');
+      ghost.innerHTML =
+        '<div class="card-drag-swing">' +
+        makeSvg(card, effectiveSettings.value, 'composition') +
+        '</div>';
+      const swing = ghost.firstElementChild;
+      const grabX = event.clientX - bounds.left;
+      const grabY = event.clientY - bounds.top;
+      ghost.style.width = bounds.width + 'px';
+      ghost.style.height = bounds.height + 'px';
+      ghost.style.setProperty('--grab-x', grabX + 'px');
+      ghost.style.setProperty('--grab-y', grabY + 'px');
+      let x = event.clientX;
+      let transform = '';
+      let restTimer;
+      const move = (pointer) => {
+        transform = `translate3d(${pointer.clientX - grabX}px, ${pointer.clientY - grabY}px, 0)`;
+        ghost.style.transform = transform;
+        if (!reduced) {
+          swing.style.transform = `rotate(${Math.max(-8, Math.min(8, (pointer.clientX - x) * 0.6))}deg)`;
+          clearTimeout(restTimer);
+          restTimer = setTimeout(() => (swing.style.transform = 'rotate(0deg)'), 90);
+        }
+        x = pointer.clientX;
+      };
+      document.body.append(ghost);
+      updateHolderAlert(ghost);
+      move(event);
+      return {
+        move,
+        remove() {
+          clearTimeout(restTimer);
+          ghost.remove();
+        },
+        settle(target) {
+          if (reduced || !ghost.animate || !target) return null;
+          swing.style.transform = 'rotate(0deg)';
+          ghost.classList.add('settling');
+          return ghost.animate(
+            [{ transform }, { transform: `translate3d(${target.left}px, ${target.top}px, 0)` }],
+            { duration: 180, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'forwards' },
+          );
+        },
+      };
+    }
     function dragStart(e, item) {
       if (pinch || cancelCardDrag) return;
       // En móvil solo el asa inicia un arrastre; el resto permite desplazar la página.
@@ -2438,6 +2525,7 @@ createApp({
       // Capturar el puntero en el canvas estable evita perder el gesto al cambiar de hoja.
       const capture = el.closest('.canvas') || el;
       let moved = false,
+        visual,
         edgeTimer = null,
         pendingEdge = 0,
         edgeLatched = false;
@@ -2451,6 +2539,7 @@ createApp({
         if (ev.pointerId !== e.pointerId) return;
         if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 10) return;
         if (!moved) {
+          clearDragVisual?.();
           moved = true;
           dragging = true;
           suppressCardClick = true;
@@ -2460,8 +2549,10 @@ createApp({
           dragPage.value = (visiblePageNumbers.value[0] || 1) - 1;
           capture.setPointerCapture?.(e.pointerId);
           dragActive.value = true;
-          el.classList.add('dragging');
+          visual = liftCard(el, item.card, e);
+          if (visual) draggedCardId.value = item.id;
         }
+        visual?.move(ev);
         ev.preventDefault();
         const sheets = [...document.querySelectorAll('.composition-sheet')];
         if (!sheets.length) return;
@@ -2555,7 +2646,19 @@ createApp({
             history.value.push(before);
             if (history.value.length > 30) history.value.shift();
           }
-          el.classList.remove('dragging');
+          if (visual)
+            Vue.nextTick(() => {
+              const target = capture.querySelector?.('.positioned-label.dragging');
+              const animation = visual.settle(target?.getBoundingClientRect());
+              clearDragVisual = () => {
+                clearDragVisual = null;
+                animation?.cancel();
+                visual.remove();
+                draggedCardId.value = null;
+              };
+              if (!animation) clearDragVisual();
+              else animation.onfinish = clearDragVisual;
+            });
         }
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', stop);
@@ -3285,9 +3388,13 @@ createApp({
       mobileArtist,
       openStyleAll,
       shuffleStyles,
+      sortCompositionCards,
+      resetCardsDialog,
+      resetCompositionCards,
       styleAll,
       dismissCardActions,
       dragActive,
+      draggedCardId,
       dragEdge,
       edgeDirection,
       moveAcrossPage,

@@ -1,3 +1,8 @@
+# 7.42.0
+
+- En Composición, las tarjetas se elevan, se balancean ligeramente bajo el puntero y se asientan al soltarlas dentro de una hoja o entre hojas.
+- La barra de Composición permite restablecer las personalizaciones de una tarjeta o de todas y ordenar por número de disco conservando los huecos ocupados. La impresión sigue disponible en su vista.
+
 # 7.41.0
 
 - En móvil, la edición rápida usa un deslizador con cero en el centro para desplazar el texto horizontalmente.
