@@ -3974,6 +3974,9 @@ select:disabled {
 .reset-card-actions {
   flex-wrap: wrap;
 }
+.dialog-heading.reset-card-heading h3 {
+  width: calc(100% - 80px);
+}
 .workspace-toolbar {
   flex-wrap: wrap;
   gap: 12px;

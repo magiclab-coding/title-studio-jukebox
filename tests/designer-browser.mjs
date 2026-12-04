@@ -269,7 +269,10 @@ try {
         const reset = page.getByRole('button', { name: 'Restablecer tarjetas', exact: true });
         await reset.click();
         const resetDialog = page.getByRole('dialog').filter({ hasText: 'Restablecer tarjetas' });
-        await resetDialog.screenshot({ path: '.test-artifacts/composicion-restablecer-movil.png' });
+        await resetDialog.screenshot({
+          path: '.test-artifacts/composicion-restablecer-movil.png',
+          animations: 'disabled',
+        });
         await resetDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
         assert.equal(
           await canvas
