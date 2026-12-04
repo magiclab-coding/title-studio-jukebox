@@ -128,11 +128,25 @@ try {
         await page.mouse.move(cardBounds.x + cardBounds.width / 2, y);
         await page.mouse.down();
         await page.mouse.move(secondBounds.x + secondBounds.width / 2, y, { steps: 6 });
+        const ghost = page.locator('.card-drag-ghost');
+        await ghost.waitFor();
+        const grab = await ghost.evaluate((el) => {
+          const style = el.style;
+          const position = new DOMMatrix(style.transform);
+          return position.m41 + parseFloat(style.getPropertyValue('--grab-x'));
+        });
+        assert.ok(Math.abs(grab - (secondBounds.x + secondBounds.width / 2)) < 1);
+        assert.notEqual(
+          await ghost.locator('.card-drag-swing').evaluate((el) => el.style.transform),
+          'rotate(0deg)',
+        );
+        await page.screenshot({ path: '.test-artifacts/composicion-tarjeta-suspendida.png' });
         assert.equal(await secondSheet.locator('.positioned-label').count(), 1);
         assert.ok(await firstSheet.isVisible(), 'El arrastre mantiene estable el grupo visible');
         await page.mouse.move(firstBounds.x + firstBounds.width / 2, y, { steps: 6 });
         assert.equal(await firstSheet.locator('.positioned-label').count(), 1);
         await page.mouse.up();
+        await ghost.waitFor({ state: 'detached' });
         await zoom.selectOption('3');
         await card.scrollIntoViewIfNeeded();
         const enlarged = await card.boundingBox();
@@ -143,6 +157,7 @@ try {
         await page.mouse.move(Math.min(surface.x + surface.width, 1280) - 8, dragY);
         await secondSheet.locator('.positioned-label').waitFor();
         await page.mouse.up();
+        await ghost.waitFor({ state: 'detached' });
         await zoom.selectOption('1');
         await checkMouseNavigation(
           canvas.locator('.composition-viewport'),
@@ -251,6 +266,14 @@ try {
         await canvas.locator('.composition-pages').screenshot({
           path: '.test-artifacts/huecos-movil.png',
         });
+        const reset = page.getByRole('button', { name: 'Restablecer tarjetas', exact: true });
+        await reset.click();
+        const resetDialog = page.getByRole('dialog').filter({ hasText: 'Restablecer tarjetas' });
+        await resetDialog.screenshot({
+          path: '.test-artifacts/composicion-restablecer-movil.png',
+          animations: 'disabled',
+        });
+        await resetDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
         assert.equal(
           await canvas
             .locator('.positioned-svg svg')
