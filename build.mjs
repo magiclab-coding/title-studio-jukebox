@@ -68,7 +68,14 @@ await writeFile(
 );
 
 // No se renombran propiedades públicas utilizadas por las plantillas de Vue.
-for (const file of ['app.js', 'components.js', 'designer.js', 'pdf.js', 'style.css']) {
+for (const file of [
+  'app.js',
+  'catalog.js',
+  'components.js',
+  'designer.js',
+  'pdf.js',
+  'style.css',
+]) {
   let source = await readFile('src/' + file, 'utf8');
   if (file === 'pdf.js') source = source.replace('vendor/pdf-export.js', pdfPath);
   // Las plantillas de los controles son HTML dentro de cadenas JavaScript.

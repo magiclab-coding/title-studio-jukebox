@@ -44,6 +44,174 @@ function pdfCommands(bytes) {
 }
 
 try {
+  async function checkOpenCatalog(width) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 500 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const releaseId = 'acebc449-3131-4717-9e88-394e05adcd4f';
+    const recordingA = 'c0d18935-362b-4859-8129-0ceaa17d0984';
+    const recordingB = 'ade07ba8-a4ee-49c7-8fd1-91a00f67841c';
+    const artist = 'Artista de prueba';
+    const release = {
+      id: releaseId,
+      title: 'Sencillo de prueba',
+      'artist-credit': [{ name: artist }],
+      date: '1962-03-15',
+      country: 'ES',
+      'label-info': [{ 'catalog-number': 'TS-001', label: { name: 'Sello de prueba' } }],
+    };
+    const track = (number, title, id) => ({ number, title, recording: { id } });
+    try {
+      await page.route('https://musicbrainz.org/ws/2/**', async (route) => {
+        const url = new URL(route.request().url());
+        const headers = { 'access-control-allow-origin': '*' };
+        if (url.pathname === '/ws/2/release') {
+          assert.match(url.searchParams.get('query'), /catno:"TS-001"/);
+          await route.fulfill({
+            headers,
+            json: { releases: [{ ...release, media: [{ format: '7" Vinyl' }] }] },
+          });
+        } else {
+          assert.equal(url.pathname, '/ws/2/release/' + releaseId);
+          await route.fulfill({
+            headers,
+            json: {
+              ...release,
+              'cover-art-archive': { front: true },
+              media: [
+                {
+                  format: '7" Vinyl',
+                  tracks: [
+                    track('A', 'Canción abierta', recordingA),
+                    track('B', 'Otra canción', recordingB),
+                  ],
+                },
+              ],
+            },
+          });
+        }
+      });
+      await page.route('https://query.wikidata.org/sparql?**', async (route) => {
+        const query = new URL(route.request().url()).searchParams.get('query');
+        assert.ok(query.includes(recordingA) && query.includes(recordingB));
+        await route.fulfill({
+          headers: { 'access-control-allow-origin': '*' },
+          json: {
+            results: {
+              bindings: [
+                [recordingA, 'Abierta.wav'],
+                [recordingB, 'Restringida.wav'],
+              ].map(([value, name]) => ({
+                mbid: { value },
+                file: { value: 'http://commons.wikimedia.org/wiki/Special:FilePath/' + name },
+              })),
+            },
+          },
+        });
+      });
+      await page.route('https://commons.wikimedia.org/w/api.php?**', async (route) => {
+        const headers = {
+          'access-control-allow-origin': '*',
+          'access-control-allow-headers': 'api-user-agent',
+        };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+        await route.fulfill({
+          headers,
+          json: {
+            query: {
+              pages: [
+                ['Abierta.wav', 'cc-by-4.0'],
+                ['Restringida.wav', 'cc-by-nc-4.0'],
+              ].map(([file, value]) => ({
+                title: 'File:' + file,
+                imageinfo: [
+                  {
+                    url: 'https://upload.wikimedia.org/wikipedia/commons/a/a0/' + file,
+                    descriptionurl: 'https://commons.wikimedia.org/wiki/File:' + file,
+                    mime: 'audio/wav',
+                    extmetadata: { License: { value }, Artist: { value: 'Intérprete de prueba' } },
+                  },
+                ],
+              })),
+            },
+          },
+        });
+      });
+      await page.route('https://coverartarchive.org/**', (route) =>
+        route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38"><rect width="38" height="38" fill="#213d36"/><circle cx="19" cy="19" r="13" fill="#f3d9ae"/><circle cx="19" cy="19" r="3" fill="#213d36"/></svg>',
+        }),
+      );
+      // WAV PCM de cinco segundos para validar el reproductor sin depender de un CDN.
+      const wav = Buffer.alloc(80044);
+      wav.write('RIFF', 0);
+      wav.writeUInt32LE(wav.length - 8, 4);
+      wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(8000, 24);
+      wav.writeUInt32LE(16000, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write('data', 36);
+      wav.writeUInt32LE(wav.length - 44, 40);
+      await page.route('https://upload.wikimedia.org/wikipedia/commons/**', (route) =>
+        route.fulfill({ contentType: 'audio/wav', body: wav }),
+      );
+      await page.goto('http://127.0.0.1:' + server.address().port);
+      await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
+      await page.getByRole('button', { name: 'Añadir disco', exact: true }).click();
+      const dialog = page.locator('.card-form-modal');
+      await dialog.getByText('Buscar en MusicBrainz', { exact: true }).click();
+      await dialog.getByLabel('Título o referencia', { exact: true }).fill('TS-001');
+      await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await dialog.getByRole('button', { name: /Sencillo de prueba/ }).click();
+      await dialog.getByRole('button', { name: 'Usar estas pistas' }).click();
+      await dialog.getByText('Datos importados. Revísalos antes de guardar.').waitFor();
+      assert.equal(
+        await dialog.getByLabel('Canción A', { exact: true }).inputValue(),
+        'Canción abierta',
+      );
+      assert.equal(
+        await dialog.getByLabel('Canción B', { exact: true }).inputValue(),
+        'Otra canción',
+      );
+      await dialog.screenshot({
+        path: `.test-artifacts/catalogo-musical-${width}.png`,
+        animations: 'disabled',
+      });
+      await dialog.getByRole('button', { name: 'Guardar disco', exact: true }).click();
+      const media = page.locator(
+        width < 500 ? '.mobile-disc-list .catalog-media' : '.desktop-disc-table .catalog-media',
+      );
+      const play = media.getByRole('button', { name: /Reproducir cara A/ });
+      await play.click();
+      await page.waitForFunction(() => {
+        const audio = document.querySelector('.catalog-player audio');
+        return audio?.readyState >= 2 && !audio.paused;
+      });
+      assert.ok(
+        await page.locator('.catalog-player').evaluate((player) => {
+          const bounds = player.getBoundingClientRect();
+          return bounds.top >= 0 && bounds.bottom <= innerHeight;
+        }),
+      );
+      assert.equal(await media.getByRole('button', { name: /Reproducir cara B/ }).count(), 0);
+      assert.ok(await media.getByRole('img', { name: 'Carátula' }).isVisible());
+      await page.screenshot({
+        path: `.test-artifacts/catalogo-reproduccion-${width}.png`,
+        animations: 'disabled',
+      });
+      await page.getByRole('button', { name: 'Cerrar reproductor', exact: true }).click();
+      await page.reload();
+      await play.waitFor();
+      assert.deepEqual(errors, [], 'Sin errores en el catálogo abierto');
+    } finally {
+      await page.close();
+    }
+  }
   async function checkViewport(width) {
     const start = performance.now();
     const context = await browser.newContext({
@@ -1806,7 +1974,11 @@ try {
     }
   }
   // Cada anchura utiliza su propia sesión y escribe capturas con nombres distintos.
-  const results = await Promise.allSettled([360, 720, 1280].map(checkViewport));
+  const results = await Promise.allSettled([
+    ...[360, 720, 1280].map(checkViewport),
+    checkOpenCatalog(360),
+    checkOpenCatalog(1280),
+  ]);
   const failures = results.filter((result) => result.status === 'rejected');
   if (failures.length) {
     throw new AggregateError(

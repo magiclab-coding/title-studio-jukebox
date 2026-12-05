@@ -1,3 +1,8 @@
+# 7.43.0
+
+- Busca ediciones y canciones en MusicBrainz al crear o editar un disco y elige una pista para cada cara.
+- Discos muestra la portada de la edición y reproduce las grabaciones vinculadas a Wikimedia Commons cuando tienen licencia abierta o están en dominio público.
+
 # 7.42.0
 
 - En Composición, las tarjetas se elevan, se balancean ligeramente bajo el puntero y se asientan al soltarlas dentro de una hoja o entre hojas.
