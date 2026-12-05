@@ -842,6 +842,7 @@ createApp({
       height: saved?.height || 38,
       jukeboxModel: '',
       holderMask: false,
+      externalCatalog: false,
       rpm: '45 RPM',
       paper: 'A4',
       paperWidth: 210,
@@ -1375,8 +1376,6 @@ createApp({
       editorSource = ref(null);
     // La búsqueda externa prepara el mismo borrador que el alta manual.
     const catalogTitle = ref('');
-    const catalogArtist = ref('');
-    const catalogKind = ref('release');
     const catalogSevenOnly = ref(true);
     const catalogResults = ref([]);
     const catalogEdition = ref(null);
@@ -1385,35 +1384,36 @@ createApp({
     const catalogBusy = ref(false);
     const catalogMessage = ref('');
     let catalogRequest = 0;
-    watch([editorDialog, insertMode], () => {
+    function resetCatalog() {
       catalogRequest++;
       catalogTitle.value = '';
-      catalogArtist.value = '';
-      catalogKind.value = 'release';
       catalogSevenOnly.value = true;
       catalogResults.value = [];
       catalogEdition.value = null;
       catalogTrackA.value = catalogTrackB.value = '';
       catalogMessage.value = '';
       catalogBusy.value = false;
-    });
+    }
+    watch([editorDialog, insertMode], resetCatalog);
     async function searchCatalog() {
-      if (catalogBusy.value || !(catalogTitle.value.trim() || catalogArtist.value.trim())) return;
+      if (!settings.value.externalCatalog || catalogBusy.value || !catalogTitle.value.trim())
+        return;
       const request = ++catalogRequest;
       catalogBusy.value = true;
       catalogMessage.value = '';
       catalogResults.value = [];
       catalogEdition.value = null;
       try {
-        const results = await StudioCatalog.search(
+        const { results, description } = await StudioCatalog.contextualSearch(
           catalogTitle.value,
-          catalogArtist.value,
-          catalogKind.value,
           catalogSevenOnly.value,
+          () => request === catalogRequest && settings.value.externalCatalog,
         );
         if (request !== catalogRequest) return;
         catalogResults.value = results;
-        if (!results.length) catalogMessage.value = 'No se encontraron ediciones en MusicBrainz.';
+        catalogMessage.value = results.length
+          ? 'Búsqueda: ' + description
+          : 'Sin resultados. Prueba con menos palabras o amplía el formato.';
       } catch {
         if (request === catalogRequest)
           catalogMessage.value =
@@ -1428,8 +1428,11 @@ createApp({
       catalogBusy.value = true;
       catalogMessage.value = '';
       try {
-        const edition = await StudioCatalog.edition(id);
-        if (request !== catalogRequest) return;
+        const edition = await StudioCatalog.edition(
+          id,
+          () => request === catalogRequest && settings.value.externalCatalog,
+        );
+        if (!edition || request !== catalogRequest) return;
         catalogEdition.value = edition;
         const { tracks } = edition;
         const a = tracks.find((track) => track.medium === 1 && /^A(?:1)?$/i.test(track.position));
@@ -1458,7 +1461,10 @@ createApp({
       let audio = {};
       let unavailable = false;
       try {
-        audio = await StudioCatalog.audioForTracks([a, b]);
+        audio = await StudioCatalog.audioForTracks(
+          [a, b],
+          () => request === catalogRequest && settings.value.externalCatalog,
+        );
       } catch {
         unavailable = true;
       }
@@ -1495,7 +1501,7 @@ createApp({
     const catalogKey = (card) =>
       JSON.stringify([card.id, card.a, card.b, card.artist, card.artistB, card.year, card.label]);
     const pendingDiscs = computed(() =>
-      view.value === 'collection'
+      settings.value.externalCatalog && view.value === 'collection'
         ? cards.value.filter(
             (card) =>
               !card.catalog?.audioChecked && (card.a || card.b) && (card.artist || card.artistB),
@@ -1509,7 +1515,9 @@ createApp({
       if (!state || state.linking) return;
       state.linking = true;
       try {
-        const release = await StudioCatalog.edition(releaseId);
+        const active = () => settings.value.externalCatalog && catalogChecks.value[key] === state;
+        const release = await StudioCatalog.edition(releaseId, active);
+        if (!release || !active()) return;
         const sides = StudioCatalog.matchSides(card, release);
         if (
           !sides ||
@@ -1522,11 +1530,17 @@ createApp({
         }
         let audio = {};
         try {
-          audio = await StudioCatalog.audioForTracks(Object.values(sides));
+          audio = await StudioCatalog.audioForTracks(Object.values(sides), active);
         } catch {
           // La ficha se puede vincular aunque un proveedor de audio esté desconectado.
         }
-        if (!cards.value.includes(card) || catalogKey(card) !== key || card.catalog) return;
+        if (
+          !settings.value.externalCatalog ||
+          !cards.value.includes(card) ||
+          catalogKey(card) !== key ||
+          card.catalog
+        )
+          return;
         const catalog = { releaseId, front: release.front, audioChecked: true };
         for (const [side, track] of Object.entries(sides)) {
           catalog[side] = {
@@ -1554,17 +1568,20 @@ createApp({
           const key = catalogKey(card);
           catalogChecks.value[key] = { message: 'Buscando ficha…', choices: [] };
           const state = catalogChecks.value[key];
+          const active = () => settings.value.externalCatalog && catalogChecks.value[key] === state;
           try {
             if (card.catalog) {
               // Las copias de 7.43 ya guardan la edición y la grabación elegidas.
               const previous = card.catalog;
-              const release = await StudioCatalog.edition(previous.releaseId);
+              const release = await StudioCatalog.edition(previous.releaseId, active);
+              if (!release || !active()) continue;
               const missing = ['a', 'b'].filter((side) => previous[side] && !previous[side].audio);
               const tracks = missing.map((side) =>
                 release.tracks.find((track) => track.id === previous[side].id),
               );
-              const found = await StudioCatalog.audioForTracks(tracks);
+              const found = await StudioCatalog.audioForTracks(tracks, active);
               if (
+                !settings.value.externalCatalog ||
                 !cards.value.includes(card) ||
                 card.catalog !== previous ||
                 key !== catalogKey(card)
@@ -1578,8 +1595,15 @@ createApp({
               card.a || card.b,
               card.a ? card.artist : card.artistB || card.artist,
               'recording',
+              true,
+              active,
             );
-            if (!cards.value.includes(card) || key !== catalogKey(card)) continue;
+            if (
+              !settings.value.externalCatalog ||
+              !cards.value.includes(card) ||
+              key !== catalogKey(card)
+            )
+              continue;
             state.choices = choices;
             state.message = choices.length ? 'Selecciona la edición' : 'Sin coincidencias en 7″';
             if (choices.length === 1 && card.a && card.b) await linkDisc(card, choices[0].id, true);
@@ -1598,6 +1622,15 @@ createApp({
     watch(() => pendingDiscs.value.map(catalogKey), checkDiscs, { immediate: true });
     const playingCatalog = ref(null);
     const catalogAudio = ref(null);
+    watch(
+      () => settings.value.externalCatalog,
+      (enabled) => {
+        if (enabled) return;
+        resetCatalog();
+        playingCatalog.value = null;
+        catalogChecks.value = {};
+      },
+    );
     watch(playingCatalog, () => catalogAudio.value?.pause(), { flush: 'sync' });
     function playCatalog(record, side) {
       const audio = StudioCatalog.mediaFor(record, side);
@@ -3645,8 +3678,6 @@ createApp({
       columnKeys,
       visibleColumns,
       catalogTitle,
-      catalogArtist,
-      catalogKind,
       catalogResults,
       catalogEdition,
       catalogTrackA,
