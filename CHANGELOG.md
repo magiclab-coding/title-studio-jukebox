@@ -1,3 +1,7 @@
+# 7.46.0
+
+- MusicBrainz sugiere nombres y títulos mientras escribes y recupera coincidencias con letras omitidas o transpuestas. Si aplica una corrección, puedes repetir la consulta original.
+
 # 7.45.0
 
 - El catálogo externo se activa desde Ajustes. Desactivado, Discos vuelve a la vista sin catálogo.

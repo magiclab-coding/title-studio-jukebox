@@ -1383,6 +1383,16 @@ createApp({
     const catalogTrackB = ref('');
     const catalogBusy = ref(false);
     const catalogMessage = ref('');
+    const catalogSuggestions = ref([]);
+    const catalogCorrection = ref('');
+    let suggestionTimer;
+    let suggestionRequest = 0;
+    function clearSuggestions() {
+      if (suggestionTimer !== undefined) clearTimeout(suggestionTimer);
+      suggestionTimer = undefined;
+      suggestionRequest++;
+      catalogSuggestions.value = [];
+    }
     let catalogRequest = 0;
     function resetCatalog() {
       catalogRequest++;
@@ -1392,24 +1402,69 @@ createApp({
       catalogEdition.value = null;
       catalogTrackA.value = catalogTrackB.value = '';
       catalogMessage.value = '';
+      catalogCorrection.value = '';
+      clearSuggestions();
       catalogBusy.value = false;
     }
     watch([editorDialog, insertMode], resetCatalog);
-    async function searchCatalog() {
+    watch(catalogTitle, (input) => {
+      clearSuggestions();
+      catalogCorrection.value = '';
+      if (!editorDialog.value || !settings.value.externalCatalog || input.trim().length < 3) return;
+      const request = suggestionRequest;
+      const active = () =>
+        request === suggestionRequest && settings.value.externalCatalog && editorDialog.value;
+      suggestionTimer = setTimeout(async () => {
+        const suggestions = await StudioCatalog.suggest(input, active).catch(() => []);
+        if (active() && !catalogBusy.value)
+          catalogSuggestions.value = suggestions.filter(
+            (item) => item.value.toLowerCase() !== input.trim().toLowerCase(),
+          );
+      }, 450);
+    });
+    async function searchCatalog(literal = false, chosen = '') {
       if (!settings.value.externalCatalog || catalogBusy.value || !catalogTitle.value.trim())
         return;
       const request = ++catalogRequest;
+      const input = catalogTitle.value.trim();
+      const cached = catalogSuggestions.value;
+      clearSuggestions();
+      catalogCorrection.value = '';
       catalogBusy.value = true;
       catalogMessage.value = '';
       catalogResults.value = [];
       catalogEdition.value = null;
       try {
-        const { results, description } = await StudioCatalog.contextualSearch(
-          catalogTitle.value,
-          catalogSevenOnly.value,
-          () => request === catalogRequest && settings.value.externalCatalog,
-        );
-        if (request !== catalogRequest) return;
+        const active = () =>
+          request === catalogRequest &&
+          settings.value.externalCatalog &&
+          catalogTitle.value.trim() === input;
+        const run = (value) =>
+          StudioCatalog.contextualSearch(value, catalogSevenOnly.value, active, true);
+        let { results, description } = await run(chosen || input);
+        if (!literal && !chosen && !results.length && active()) {
+          const candidates = cached.length
+            ? cached
+            : await StudioCatalog.suggest(input, active).catch(() => []);
+          const options = candidates.filter(
+            (item) => item.value.toLowerCase() !== input.toLowerCase(),
+          );
+          if (options[0]?.distance === 1 && (options[1]?.distance ?? Infinity) > 1) {
+            const corrected = await run(options[0].value);
+            if (corrected.results.length && active()) {
+              ({ results, description } = corrected);
+              catalogCorrection.value = options[0].value;
+            }
+          }
+          if (active() && !results.length) catalogSuggestions.value = options;
+          if (!options.length && !results.length && active())
+            ({ results, description } = await StudioCatalog.contextualSearch(
+              input,
+              catalogSevenOnly.value,
+              active,
+            ));
+        }
+        if (!active()) return;
         catalogResults.value = results;
         catalogMessage.value = results.length
           ? 'Búsqueda: ' + description
@@ -3678,6 +3733,8 @@ createApp({
       columnKeys,
       visibleColumns,
       catalogTitle,
+      catalogSuggestions,
+      catalogCorrection,
       catalogResults,
       catalogEdition,
       catalogTrackA,
