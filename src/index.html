@@ -769,7 +769,7 @@
                         class="catalog-search"
                       >
                         <summary>Buscar en MusicBrainz</summary>
-                        <div class="catalog-search-fields" @keydown.enter.prevent="searchCatalog">
+                        <div class="catalog-search-fields" @keydown.enter.prevent="searchCatalog()">
                           <label
                             >Qué buscas
                             <input
@@ -791,14 +791,42 @@
                             type="button"
                             class="catalog-button"
                             :disabled="catalogBusy || !catalogTitle.trim()"
-                            @click="searchCatalog"
+                            @click="searchCatalog()"
                           >
                             Buscar
                           </button>
                         </div>
                         <p v-if="catalogBusy || catalogMessage" class="small-muted" role="status">
-                          {{ catalogMessage || 'Consultando MusicBrainz…' }}
+                          {{
+                            catalogCorrection
+                              ? 'Resultados para ' + catalogCorrection
+                              : catalogMessage || 'Consultando MusicBrainz…'
+                          }}
                         </p>
+                        <button
+                          v-if="catalogCorrection"
+                          type="button"
+                          class="catalog-button"
+                          :disabled="catalogBusy"
+                          @click="searchCatalog(true)"
+                        >
+                          Buscar «{{ catalogTitle }}»
+                        </button>
+                        <div
+                          v-if="catalogSuggestions.length"
+                          class="source-record-list"
+                          aria-label="Sugerencias de búsqueda"
+                        >
+                          <button
+                            v-for="suggestion in catalogSuggestions"
+                            :key="suggestion.value"
+                            type="button"
+                            :disabled="catalogBusy"
+                            @click="searchCatalog(false, suggestion.value)"
+                          >
+                            {{ suggestion.value }}
+                          </button>
+                        </div>
                         <button
                           v-if="
                             !catalogBusy &&

@@ -140,6 +140,96 @@ globalThis.StudioCatalog = (() => {
     'flamenco',
     'hip hop',
   ];
+  const searchWords = (value) =>
+    text(value)
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) || [];
+  function spellingDistance(a, b) {
+    const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    rows[0] = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      for (let j = 1; j <= b.length; j++) {
+        rows[i][j] = Math.min(
+          rows[i - 1][j] + 1,
+          rows[i][j - 1] + 1,
+          rows[i - 1][j - 1] + Number(a[i - 1] !== b[j - 1]),
+        );
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+          rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
+      }
+    }
+    return rows[a.length][b.length];
+  }
+  function genreCorrection(input) {
+    const normalized = searchWords(input).join(' ');
+    const match = normalized.match(/(?:^|\bgenero (?:de )?)([\p{L}]{3,}) de (?:19|20)\d{2}$/u);
+    if (!match || searchGenres.includes(match[1])) return '';
+    const candidates = searchGenres.filter((genre) => spellingDistance(match[1], genre) === 1);
+    return candidates.length === 1 ? normalized.replace(match[1], candidates[0]) : '';
+  }
+  async function suggest(input, active = () => true) {
+    const genre = genreCorrection(input);
+    if (genre) return [{ value: genre, label: genre, distance: 1 }];
+    const intent = interpretSearch(input);
+    const tokens = searchWords(intent.label || intent.remaining);
+    if (
+      !tokens.length ||
+      tokens.length > 6 ||
+      !tokens.some((token) => token.length >= 3) ||
+      /^[\p{L}]+[- ]?\d+$/u.test(text(input))
+    )
+      return [];
+    const indexes = intent.label
+      ? [['label', 'labels', 'label', 'name']]
+      : [
+          ['artist', 'artists', 'artist', 'name'],
+          ['recording', 'recordings', 'recording', 'title'],
+          ['label', 'labels', 'label', 'name'],
+        ];
+    const candidates = new Map();
+    for (const [index, list, field, key] of indexes) {
+      if (!active()) return [];
+      const query = tokens
+        .map((token) =>
+          token.length < 3
+            ? field + ':' + token
+            : '(' +
+              field +
+              ':' +
+              token +
+              '* OR ' +
+              field +
+              ':' +
+              token +
+              (token.length >= 4 ? '~2' : '~1') +
+              ')',
+        )
+        .join(' AND ');
+      const response = await request(index, { query, limit: '8' }, active);
+      for (const row of response?.[list] || []) {
+        const label = text(row[key]);
+        const words = searchWords(label);
+        if (words.length !== tokens.length) continue;
+        const distances = tokens.map((token, i) =>
+          words[i].startsWith(token)
+            ? Number(token !== words[i])
+            : spellingDistance(token, words[i]),
+        );
+        if (distances.some((distance, i) => distance > (tokens[i].length >= 5 ? 2 : 1))) continue;
+        const distance = distances.reduce((sum, item) => sum + item, 0);
+        const fragment = intent.label || intent.remaining;
+        const normalized = text(input).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const value =
+          intent.description === intent.remaining
+            ? label
+            : normalized.replace(fragment, () => label);
+        if (value) candidates.set(value.toLowerCase(), { value, label, distance });
+      }
+    }
+    return [...candidates.values()].sort((a, b) => a.distance - b.distance).slice(0, 5);
+  }
   function interpretSearch(input) {
     let words = text(input).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const compilation = /\b(?:grandes|gramdws|greatest|best of)\s*(?:hits|exitos)?\b/.exec(
@@ -190,7 +280,7 @@ globalThis.StudioCatalog = (() => {
         .join(' · '),
     };
   }
-  async function contextualSearch(input, sevenOnly, active = () => true) {
+  async function contextualSearch(input, sevenOnly, active = () => true, literal = false) {
     const intent = interpretSearch(input);
     const results = new Map();
     const fields = ['release', 'artist', 'label', 'catno', 'tag'];
@@ -236,7 +326,7 @@ globalThis.StudioCatalog = (() => {
     await collect('release', [...filters, ...label, ...exact]);
     if (raw && !intent.label && !intent.compilation)
       await collect('recording', [...filters, 'recording:' + quote(raw)]);
-    if (raw && results.size < 5) {
+    if (!literal && raw && results.size < 5) {
       const tokens =
         raw
           .toLowerCase()
@@ -478,6 +568,7 @@ globalThis.StudioCatalog = (() => {
     mediaFor,
     search,
     contextualSearch,
+    suggest,
     interpretSearch,
     edition,
     openAudio,

@@ -85,7 +85,11 @@ try {
       await page.route('https://musicbrainz.org/ws/2/**', async (route) => {
         const url = new URL(route.request().url());
         const headers = { 'access-control-allow-origin': '*' };
-        if (url.pathname === '/ws/2/recording') {
+        if (url.pathname === '/ws/2/artist') {
+          await route.fulfill({ headers, json: { artists: [{ name: 'Queen' }] } });
+        } else if (url.pathname === '/ws/2/label') {
+          await route.fulfill({ headers, json: { labels: [] } });
+        } else if (url.pathname === '/ws/2/recording') {
           const query = url.searchParams.get('query');
           await route.fulfill({
             headers,
@@ -98,8 +102,10 @@ try {
         } else if (url.pathname === '/ws/2/release') {
           assert.ok(url.searchParams.get('query').includes('format:'));
           const query = url.searchParams.get('query');
+          if (query.includes('Qeen')) return route.fulfill({ headers, json: { releases: [] } });
           assert.ok(
             query.includes('catno:"TS-001"') ||
+              query.includes('artist:"Queen"') ||
               query.includes('release:ts ') ||
               (query.includes('tag:"soul"') && query.includes('date:1979*')),
           );
@@ -221,6 +227,19 @@ try {
       assert.equal(intents[0].description, 'soul · 1979');
       assert.equal(intents[1].description, 'grandes éxitos · queen');
       assert.equal(intents[2].description, 'soul · 1977–1979 · motown');
+      const input = dialog.getByLabel('Qué buscas', { exact: true });
+      await input.fill('Qeen');
+      await dialog.getByRole('button', { name: 'Queen', exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await dialog.getByText('Resultados para Queen', { exact: true }).waitFor();
+      await dialog.screenshot({
+        path: `.test-artifacts/catalogo-correccion-${width}.png`,
+        animations: 'disabled',
+      });
+      await dialog.getByRole('button', { name: 'Buscar «Qeen»', exact: true }).click();
+      await dialog.getByText(/Sin resultados/).waitFor();
+      await input.fill('sul de 1979');
+      await dialog.getByRole('button', { name: 'soul de 1979', exact: true }).waitFor();
       await dialog.getByLabel('Qué buscas', { exact: true }).fill('TS-001');
       await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
       await dialog
