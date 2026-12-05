@@ -86,7 +86,12 @@ try {
         const url = new URL(route.request().url());
         const headers = { 'access-control-allow-origin': '*' };
         if (url.pathname === '/ws/2/artist') {
-          await route.fulfill({ headers, json: { artists: [{ name: 'Queen' }] } });
+          await route.fulfill({
+            headers,
+            json: {
+              artists: [{ name: 'Queen' }, { name: 'Elvis Presley' }, { name: 'Elvis Costello' }],
+            },
+          });
         } else if (url.pathname === '/ws/2/label') {
           await route.fulfill({ headers, json: { labels: [] } });
         } else if (url.pathname === '/ws/2/recording') {
@@ -102,10 +107,12 @@ try {
         } else if (url.pathname === '/ws/2/release') {
           assert.ok(url.searchParams.get('query').includes('format:'));
           const query = url.searchParams.get('query');
-          if (query.includes('Qeen')) return route.fulfill({ headers, json: { releases: [] } });
+          if (/qeen|elbis/.test(query)) return route.fulfill({ headers, json: { releases: [] } });
           assert.ok(
-            query.includes('catno:"TS-001"') ||
-              query.includes('artist:"Queen"') ||
+            query.includes('catno:"ts-001"') ||
+              query.includes('artist:"queen"') ||
+              query.includes('artist:"elvis"') ||
+              query.includes('artist:"elvis presley"') ||
               query.includes('release:ts ') ||
               (query.includes('tag:"soul"') && query.includes('date:1979*')),
           );
@@ -228,6 +235,27 @@ try {
       assert.equal(intents[1].description, 'grandes éxitos · queen');
       assert.equal(intents[2].description, 'soul · 1977–1979 · motown');
       const input = dialog.getByLabel('Qué buscas', { exact: true });
+      await input.fill('eLViS');
+      await dialog.getByRole('button', { name: 'Elvis Presley', exact: true }).waitFor();
+      const variants = await page.evaluate(async () => {
+        const collections = [];
+        for (const variant of ['ELVIS', 'eLvIs', '  ELVIS   PRESLEY ', 'elvis presley']) {
+          const response = await StudioCatalog.contextualSearch(variant, true, undefined, true);
+          collections.push(response.results.map((entry) => entry.id));
+        }
+        return collections;
+      });
+      assert.ok(variants[0].length);
+      assert.deepEqual(variants[0], variants[1]);
+      assert.ok(variants[2].length);
+      assert.deepEqual(variants[2], variants[3]);
+      await input.fill('  eLbIs  ');
+      await dialog.getByRole('button', { name: 'Elvis Presley', exact: true }).waitFor();
+      await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await dialog.getByText('Resultados para elvis', { exact: true }).waitFor();
+      await dialog
+        .getByRole('img', { name: 'Carátula de Sencillo de prueba', exact: true })
+        .waitFor();
       await input.fill('Qeen');
       await dialog.getByRole('button', { name: 'Queen', exact: true }).waitFor();
       await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();

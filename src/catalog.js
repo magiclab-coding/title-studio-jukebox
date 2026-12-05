@@ -169,7 +169,7 @@ globalThis.StudioCatalog = (() => {
     const candidates = searchGenres.filter((genre) => spellingDistance(match[1], genre) === 1);
     return candidates.length === 1 ? normalized.replace(match[1], candidates[0]) : '';
   }
-  async function suggest(input, active = () => true) {
+  async function suggest(input, active = () => true, onUpdate = () => {}) {
     const genre = genreCorrection(input);
     if (genre) return [{ value: genre, label: genre, distance: 1 }];
     const intent = interpretSearch(input);
@@ -207,28 +207,48 @@ globalThis.StudioCatalog = (() => {
               ')',
         )
         .join(' AND ');
-      const response = await request(index, { query, limit: '8' }, active);
+      const response = await request(index, { query, limit: '15' }, active).catch(() => null);
       for (const row of response?.[list] || []) {
         const label = text(row[key]);
         const words = searchWords(label);
-        if (words.length !== tokens.length) continue;
-        const distances = tokens.map((token, i) =>
-          words[i].startsWith(token)
-            ? Number(token !== words[i])
-            : spellingDistance(token, words[i]),
-        );
-        if (distances.some((distance, i) => distance > (tokens[i].length >= 5 ? 2 : 1))) continue;
-        const distance = distances.reduce((sum, item) => sum + item, 0);
+        let best;
+        // A short query can match part of a name, including a surname or several prefixes.
+        for (let start = 0; start + tokens.length <= words.length; start++) {
+          const matched = words.slice(start, start + tokens.length);
+          const distances = tokens.map((token, i) =>
+            matched[i].startsWith(token) ? 0 : spellingDistance(token, matched[i]),
+          );
+          if (distances.some((distance, i) => distance > (tokens[i].length >= 5 ? 2 : 1))) continue;
+          const distance = distances.reduce((sum, item) => sum + item, 0);
+          if (!best || distance < best.distance) best = { distance, matched, distances };
+        }
+        if (!best) continue;
         const fragment = intent.label || intent.remaining;
         const normalized = text(input).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-        const value =
+        const replace = (value) =>
           intent.description === intent.remaining
+            ? value
+            : normalized.replace(fragment, () => value);
+        const value = replace(label);
+        const spelling =
+          words.length === tokens.length
             ? label
-            : normalized.replace(fragment, () => label);
-        if (value) candidates.set(value.toLowerCase(), { value, label, distance });
+            : tokens.map((token, i) => (best.distances[i] ? best.matched[i] : token)).join(' ');
+        const previous = candidates.get(value.toLowerCase());
+        if (!previous || best.distance < previous.distance)
+          candidates.set(value.toLowerCase(), {
+            value,
+            label,
+            distance: best.distance,
+            correction: replace(spelling),
+          });
       }
+      if (active()) onUpdate(ranked());
     }
-    return [...candidates.values()].sort((a, b) => a.distance - b.distance).slice(0, 5);
+    function ranked() {
+      return [...candidates.values()].sort((a, b) => a.distance - b.distance).slice(0, 8);
+    }
+    return ranked();
   }
   function interpretSearch(input) {
     let words = text(input).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -290,7 +310,10 @@ globalThis.StudioCatalog = (() => {
       intent.compilation &&
         '(release:"greatest hits" OR release:"grandes exitos" OR release:"best of" OR secondarytype:compilation)',
     ].filter(Boolean);
-    const raw = intent.description === intent.remaining ? text(input) : intent.remaining;
+    const raw =
+      intent.description === intent.remaining
+        ? text(input).replace(/\s+/g, ' ').toLowerCase()
+        : intent.remaining;
     const format = sevenOnly ? ['format:' + quote('7" Vinyl')] : [];
     async function collect(kind, clauses) {
       if (!active()) return;
