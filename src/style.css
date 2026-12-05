@@ -2811,6 +2811,12 @@ label select {
 .catalog-player small {
   flex-basis: 100%;
 }
+.catalog-player {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  background: #fff;
+}
 .catalog-player audio {
   width: min(260px, 85%);
   height: 34px;

@@ -192,6 +192,12 @@ try {
         const audio = document.querySelector('.catalog-player audio');
         return audio?.readyState >= 2 && !audio.paused;
       });
+      assert.ok(
+        await page.locator('.catalog-player').evaluate((player) => {
+          const bounds = player.getBoundingClientRect();
+          return bounds.top >= 0 && bounds.bottom <= innerHeight;
+        }),
+      );
       assert.equal(await media.getByRole('button', { name: /Reproducir cara B/ }).count(), 0);
       assert.ok(await media.getByRole('img', { name: 'Carátula' }).isVisible());
       await page.screenshot({

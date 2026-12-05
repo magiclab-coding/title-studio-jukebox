@@ -1499,7 +1499,12 @@ createApp({
         return;
       }
       playingCatalog.value = { ...audio, id: record.id, side, title: record[side] };
-      Vue.nextTick(() => catalogAudio.value?.play()?.catch(() => {}));
+      Vue.nextTick(() => {
+        const player = catalogAudio.value;
+        if (!player) return;
+        player.closest('.catalog-player')?.scrollIntoView({ block: 'nearest' });
+        player.play()?.catch(() => {});
+      });
     }
     function catalogPlaybackError() {
       notify('No se pudo reproducir el archivo. Prueba en Wikimedia Commons.');
