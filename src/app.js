@@ -1407,6 +1407,7 @@ createApp({
       catalogBusy.value = false;
     }
     watch([editorDialog, insertMode], resetCatalog);
+    const catalogText = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
     watch(catalogTitle, (input) => {
       clearSuggestions();
       catalogCorrection.value = '';
@@ -1415,11 +1416,13 @@ createApp({
       const active = () =>
         request === suggestionRequest && settings.value.externalCatalog && editorDialog.value;
       suggestionTimer = setTimeout(async () => {
-        const suggestions = await StudioCatalog.suggest(input, active).catch(() => []);
-        if (active() && !catalogBusy.value)
-          catalogSuggestions.value = suggestions.filter(
-            (item) => item.value.toLowerCase() !== input.trim().toLowerCase(),
-          );
+        const update = (suggestions) => {
+          if (active() && !catalogBusy.value)
+            catalogSuggestions.value = suggestions.filter(
+              (item) => catalogText(item.value) !== catalogText(input),
+            );
+        };
+        update(await StudioCatalog.suggest(input, active, update).catch(() => []));
       }, 450);
     });
     async function searchCatalog(literal = false, chosen = '') {
@@ -1427,7 +1430,6 @@ createApp({
         return;
       const request = ++catalogRequest;
       const input = catalogTitle.value.trim();
-      const cached = catalogSuggestions.value;
       clearSuggestions();
       catalogCorrection.value = '';
       catalogBusy.value = true;
@@ -1443,17 +1445,25 @@ createApp({
           StudioCatalog.contextualSearch(value, catalogSevenOnly.value, active, true);
         let { results, description } = await run(chosen || input);
         if (!literal && !chosen && !results.length && active()) {
-          const candidates = cached.length
-            ? cached
-            : await StudioCatalog.suggest(input, active).catch(() => []);
+          const candidates = await StudioCatalog.suggest(input, active).catch(() => []);
           const options = candidates.filter(
-            (item) => item.value.toLowerCase() !== input.toLowerCase(),
+            (item) => catalogText(item.value) !== catalogText(input),
           );
-          if (options[0]?.distance === 1 && (options[1]?.distance ?? Infinity) > 1) {
-            const corrected = await run(options[0].value);
+          const bestDistance = options[0]?.distance;
+          const corrections = new Map(
+            options
+              .filter((item) => item.distance === bestDistance)
+              .map((item) => {
+                const value = item.distance === 0 ? item.value : item.correction || item.value;
+                return [catalogText(value), value];
+              }),
+          );
+          if (bestDistance <= 1 && corrections.size === 1) {
+            const value = corrections.values().next().value;
+            const corrected = await run(value);
             if (corrected.results.length && active()) {
               ({ results, description } = corrected);
-              catalogCorrection.value = options[0].value;
+              catalogCorrection.value = value;
             }
           }
           if (active() && !results.length) catalogSuggestions.value = options;
