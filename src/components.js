@@ -321,6 +321,33 @@ globalThis.StudioComponents = {
       <input v-if="!genres.includes(modelValue)" :value="modelValue" @input="$emit('update:modelValue', $event.target.value)" :aria-label="'Escribir ' + label" placeholder="Escribir estilo musical" maxlength="100" />
     </label>`,
   },
+  CatalogMedia: {
+    props: { record: Object, playing: Object },
+    emits: ['play'],
+    computed: {
+      href() {
+        return StudioCatalog.releaseLink(this.record.catalog);
+      },
+      cover() {
+        return StudioCatalog.cover(this.record.catalog);
+      },
+      sides() {
+        return ['a', 'b'].filter((side) => StudioCatalog.mediaFor(this.record, side));
+      },
+    },
+    template: `<div v-if="href" class="catalog-media">
+      <a :href="href" target="_blank" rel="noopener noreferrer" :aria-label="'Edición en MusicBrainz de ' + record.number">
+        <img v-if="cover" :src="cover" loading="lazy" decoding="async" width="38" height="38" alt="Carátula"
+          @error="$event.target.hidden = true" />
+        <span>Ficha</span>
+      </a>
+      <button v-for="side in sides" :key="side" type="button" class="control-icon row-icon"
+        :aria-label="(playing?.id === record.id && playing.side === side ? 'Detener' : 'Reproducir') + ' cara ' + side.toUpperCase() + ' · ' + record[side]"
+        @click="$emit('play', record, side)">
+        <span aria-hidden="true">{{ playing?.id === record.id && playing.side === side ? '■' : '▶' }} {{ side.toUpperCase() }}</span>
+      </button>
+    </div>`,
+  },
   RecordFields: {
     props: { record: Object, genres: Array, overflow: Object, original: Object, onlyTitle: String },
     methods: {

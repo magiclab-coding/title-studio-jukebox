@@ -760,6 +760,131 @@
                         Se utiliza el disco de la lista de discos. El estilo y la posición
                         pertenecen a esta composición.
                       </p>
+                      <details
+                        v-if="
+                          (editorMode === 'create' && insertMode === 'new') ||
+                          (editorMode === 'edit' && editorContext === 'discs')
+                        "
+                        class="catalog-search"
+                      >
+                        <summary>Buscar en MusicBrainz</summary>
+                        <div class="catalog-search-fields" @keydown.enter.prevent="searchCatalog">
+                          <label
+                            >Artista<input
+                              v-model="catalogArtist"
+                              maxlength="160"
+                              placeholder="Artista"
+                          /></label>
+                          <label
+                            >{{ catalogKind === 'recording' ? 'Canción' : 'Título o referencia' }}
+                            <input
+                              v-model="catalogTitle"
+                              maxlength="160"
+                              :placeholder="
+                                catalogKind === 'recording'
+                                  ? 'Título de la canción'
+                                  : 'Título o referencia del sello'
+                              "
+                            />
+                          </label>
+                        </div>
+                        <div class="catalog-search-fields">
+                          <label
+                            >Buscar por
+                            <select v-model="catalogKind">
+                              <option value="release">Edición o referencia</option>
+                              <option value="recording">Canción</option>
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            class="catalog-button"
+                            :disabled="
+                              catalogBusy || !(catalogTitle.trim() || catalogArtist.trim())
+                            "
+                            @click="searchCatalog"
+                          >
+                            Buscar
+                          </button>
+                        </div>
+                        <p v-if="catalogBusy || catalogMessage" class="small-muted" role="status">
+                          {{ catalogMessage || 'Consultando MusicBrainz…' }}
+                        </p>
+                        <div
+                          v-if="catalogResults.length"
+                          class="source-record-list catalog-results"
+                          aria-label="Ediciones de MusicBrainz"
+                        >
+                          <button
+                            v-for="release in catalogResults"
+                            :key="release.id"
+                            type="button"
+                            :class="{ chosen: catalogEdition?.id === release.id }"
+                            :disabled="catalogBusy"
+                            @click="selectCatalogEdition(release.id)"
+                          >
+                            <strong
+                              >{{ release.title
+                              }}{{ release.artist ? ' · ' + release.artist : '' }}</strong
+                            >
+                            <small>{{
+                              [release.format, release.date, release.country, release.reference]
+                                .filter(Boolean)
+                                .join(' · ')
+                            }}</small>
+                          </button>
+                        </div>
+                        <template v-if="catalogEdition">
+                          <div
+                            v-if="catalogEdition.tracks.length"
+                            class="catalog-search-fields catalog-side-fields"
+                          >
+                            <label
+                              >Pista para la cara A<select
+                                v-model="catalogTrackA"
+                                :disabled="catalogBusy"
+                              >
+                                <option value="">Sin pista</option>
+                                <option
+                                  v-for="track in catalogEdition.tracks"
+                                  :key="track.key"
+                                  :value="track.key"
+                                  :disabled="catalogTrackB === track.key"
+                                >
+                                  {{ track.medium }} · {{ track.position }} · {{ track.title }}
+                                </option>
+                              </select></label
+                            >
+                            <label
+                              >Pista para la cara B<select
+                                v-model="catalogTrackB"
+                                :disabled="catalogBusy"
+                              >
+                                <option value="">Sin pista</option>
+                                <option
+                                  v-for="track in catalogEdition.tracks"
+                                  :key="track.key"
+                                  :value="track.key"
+                                  :disabled="catalogTrackA === track.key"
+                                >
+                                  {{ track.medium }} · {{ track.position }} · {{ track.title }}
+                                </option>
+                              </select></label
+                            >
+                          </div>
+                          <p v-else class="small-muted">
+                            Esta edición no tiene pistas registradas.
+                          </p>
+                          <button
+                            type="button"
+                            class="catalog-button"
+                            :disabled="catalogBusy || !(catalogTrackA || catalogTrackB)"
+                            @click="applyCatalogEdition"
+                          >
+                            Usar estas pistas
+                          </button>
+                        </template>
+                      </details>
                       <record-fields
                         v-if="
                           editorMode === 'edit' || (editorMode === 'create' && insertMode === 'new')
@@ -807,7 +932,8 @@
                       type="submit"
                       color="primary"
                       :disabled="
-                        editorMode === 'create' && insertMode === 'existing' && !sourceRecordId
+                        catalogBusy ||
+                        (editorMode === 'create' && insertMode === 'existing' && !sourceRecordId)
                       "
                       >{{
                         editorMode === 'create'
@@ -1367,8 +1493,45 @@
                       /></label>
                     </div>
                   </details>
+                  <div v-if="playingCatalog" class="catalog-player">
+                    <strong>{{ playingCatalog.title }}</strong>
+                    <audio
+                      :key="playingCatalog.url"
+                      ref="catalogAudio"
+                      :src="playingCatalog.url"
+                      controls
+                      preload="none"
+                      @error="catalogPlaybackError"
+                    ></audio>
+                    <button
+                      class="control-icon row-icon"
+                      type="button"
+                      aria-label="Cerrar reproductor"
+                      @click="playingCatalog = null"
+                    >
+                      ×
+                    </button>
+                    <small>
+                      <a :href="playingCatalog.source" target="_blank" rel="noopener noreferrer"
+                        >Wikimedia Commons</a
+                      >
+                      <span v-if="playingCatalog.credit"> · {{ playingCatalog.credit }}</span>
+                      ·
+                      <a
+                        :href="playingCatalog.licenseUrl || playingCatalog.source"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        >{{ playingCatalog.licenseName }}</a
+                      >
+                    </small>
+                  </div>
                   <div class="table-scroll desktop-disc-table">
-                    <table :style="{ minWidth: visibleColumns.length * 160 + 96 + 'px' }">
+                    <table
+                      :style="{
+                        minWidth:
+                          visibleColumns.length * 160 + 96 + (libraryHasCatalog ? 132 : 0) + 'px',
+                      }"
+                    >
                       <thead>
                         <tr>
                           <th class="check-cell">
@@ -1388,6 +1551,7 @@
                               {{ sortKey === col.key ? (sortDirection === 1 ? '↑' : '↓') : '↕' }}
                             </button>
                           </th>
+                          <th v-if="libraryHasCatalog">Catálogo</th>
                           <th>Acciones</th>
                         </tr>
                         <tr class="filter-row">
@@ -1399,6 +1563,7 @@
                               :placeholder="'Filtrar ' + col.label"
                             />
                           </th>
+                          <th v-if="libraryHasCatalog"></th>
                           <th></th>
                         </tr>
                       </thead>
@@ -1448,6 +1613,13 @@
                                   : ''
                               "
                             />
+                          </td>
+                          <td v-if="libraryHasCatalog" data-label="Catálogo">
+                            <catalog-media
+                              :record="card"
+                              :playing="playingCatalog"
+                              @play="playCatalog"
+                            ></catalog-media>
                           </td>
                           <td>
                             <button
@@ -1536,6 +1708,11 @@
                       <p v-if="columnKeys.includes('year')" class="mobile-disc-extra">
                         Año · {{ card.year || '—' }}
                       </p>
+                      <catalog-media
+                        :record="card"
+                        :playing="playingCatalog"
+                        @play="playCatalog"
+                      ></catalog-media>
                       <div
                         class="mobile-disc-footer"
                         :class="{ 'with-genre': columnKeys.includes('category') }"
@@ -2212,6 +2389,7 @@
     <script src="fonts.js"></script>
     <script src="pdf.js"></script>
     <script src="components.js"></script>
+    <script src="catalog.js"></script>
     <script src="designer.js"></script>
     <script src="release-info.js"></script>
     <script src="app.js"></script>

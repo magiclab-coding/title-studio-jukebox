@@ -13,7 +13,7 @@ for (const directory of ['src', 'dist']) {
   assert.ok(template.includes('v-app'));
   const { code } = compile(template, { mode: 'function' });
   new Function('Vue', code);
-  for (const file of ['app.js', 'components.js', 'designer.js', 'pdf.js']) {
+  for (const file of ['app.js', 'catalog.js', 'components.js', 'designer.js', 'pdf.js']) {
     new vm.Script(await readFile(`${directory}/${file}`, 'utf8'));
   }
 }
@@ -21,6 +21,7 @@ for (const directory of ['src', 'dist']) {
 for (const file of [
   'index.html',
   'app.js',
+  'catalog.js',
   'components.js',
   'designer.js',
   'pdf.js',
