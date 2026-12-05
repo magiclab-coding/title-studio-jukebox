@@ -1,3 +1,8 @@
+# 7.45.0
+
+- El catálogo externo se activa desde Ajustes. Desactivado, Discos vuelve a la vista sin catálogo.
+- El buscador reúne títulos, artistas, sellos, referencias, géneros y fechas en un campo, admite variantes ortográficas y muestra las carátulas antes de elegir.
+
 # 7.44.0
 
 - La búsqueda parte de vinilos de 7″ y muestra la portada al elegir una edición.

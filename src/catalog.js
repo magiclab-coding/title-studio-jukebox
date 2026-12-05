@@ -100,10 +100,11 @@ globalThis.StudioCatalog = (() => {
   // MusicBrainz exige espaciar las llamadas, también entre búsqueda y ficha.
   let queue = Promise.resolve();
   let nextCall = 0;
-  function request(path, params) {
+  function request(path, params, active = () => true) {
     const result = queue.then(async () => {
       const delay = nextCall - Date.now();
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!active()) return null;
       nextCall = Date.now() + 1100;
       return json(
         musicBrainz + '/ws/2/' + path,
@@ -121,6 +122,144 @@ globalThis.StudioCatalog = (() => {
         .join(''),
     );
   const quote = (value) => '"' + text(value).replace(/[\\"]/g, '\\$&') + '"';
+  const searchGenres = [
+    'soul',
+    'northern soul',
+    'rock and roll',
+    'rock',
+    'pop',
+    'funk',
+    'disco',
+    'jazz',
+    'blues',
+    'reggae',
+    'punk',
+    'country',
+    'gospel',
+    'salsa',
+    'flamenco',
+    'hip hop',
+  ];
+  function interpretSearch(input) {
+    let words = text(input).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const compilation = /\b(?:grandes|gramdws|greatest|best of)\s*(?:hits|exitos)?\b/.exec(
+      words,
+    )?.[0];
+    if (compilation) words = words.replace(compilation, '');
+    const years = words.match(/\b(?:19|20)\d{2}\b/g) || [];
+    const decade = words.match(
+      /\b(?:(principios|mediados|finales)\s+de\s+)?(?:los|anos|decada de)\s+([5-9]0)\b/,
+    );
+    let date = years[0] ? years[0] + '*' : '';
+    let period = years[0] || '';
+    if (years.length >= 2 && years[0] <= years[1]) {
+      date = '[' + years[0] + ' TO ' + years[1] + '-12-31]';
+      period = years[0] + '–' + years[1];
+    } else if (decade) {
+      const start = 1900 + Number(decade[2]);
+      const range = { principios: [0, 3], mediados: [3, 6], finales: [7, 9] }[decade[1]] || [0, 9];
+      period = start + range[0] + '–' + (start + range[1]);
+      date = '[' + (start + range[0]) + ' TO ' + (start + range[1]) + '-12-31]';
+    }
+    words = words.replace(decade?.[0] || /$^/, '').replace(/\b(?:19|20)\d{2}\b/g, '');
+    const label = words
+      .match(/\b(?:sello|distribuidora|discografica|preferiblemente)\s+(?:de\s+)?(.+)$/)?.[1]
+      ?.trim();
+    if (label)
+      words = words.replace(/\b(?:sello|distribuidora|discografica|preferiblemente)\s+.+$/, '');
+    const genre = searchGenres.find(
+      (name) =>
+        new RegExp('\\b' + name + '\\b').test(words) &&
+        (date || words.trim() === name || /\b(?:genero|disc.s|vinilos|sencillos)\b/.test(words)),
+    );
+    if (genre) words = words.replace(new RegExp('\\b' + genre + '\\b'), '');
+    if (genre || date || label || compilation)
+      words = words.replace(
+        /\b(?:disc.s|vinilos|sencillos|canciones|genero|de|del|entre|y|en)\b/g,
+        '',
+      );
+    const remaining = words.replace(/^[\s,.:;]+|[\s,.:;]+$/g, '').replace(/\s+/g, ' ');
+    return {
+      remaining,
+      genre,
+      date,
+      label,
+      compilation,
+      description: [genre, period, label, compilation && 'grandes éxitos', remaining]
+        .filter(Boolean)
+        .join(' · '),
+    };
+  }
+  async function contextualSearch(input, sevenOnly, active = () => true) {
+    const intent = interpretSearch(input);
+    const results = new Map();
+    const fields = ['release', 'artist', 'label', 'catno', 'tag'];
+    const filters = [
+      intent.date && 'date:' + intent.date,
+      intent.genre && 'tag:' + quote(intent.genre),
+      intent.compilation &&
+        '(release:"greatest hits" OR release:"grandes exitos" OR release:"best of" OR secondarytype:compilation)',
+    ].filter(Boolean);
+    const raw = intent.description === intent.remaining ? text(input) : intent.remaining;
+    const format = sevenOnly ? ['format:' + quote('7" Vinyl')] : [];
+    async function collect(kind, clauses) {
+      if (!active()) return;
+      const response = await request(
+        kind,
+        { query: [...clauses, ...format].join(' AND '), limit: '20' },
+        active,
+      );
+      if (!response || !active()) return;
+      const releases =
+        kind === 'release'
+          ? response.releases || []
+          : (response.recordings || []).flatMap((recording) => recording.releases || []);
+      for (const release of releases) {
+        const row = summary(release);
+        if (
+          id(row.id) &&
+          (!sevenOnly || row.format.split(' · ').includes('7" Vinyl')) &&
+          (!intent.date ||
+            (intent.date.endsWith('*')
+              ? row.date.startsWith(intent.date.slice(0, -1))
+              : row.date.slice(0, 4) >= intent.date.slice(1, 5) &&
+                row.date.slice(0, 4) <= intent.date.slice(9, 13)))
+        )
+          results.set(row.id, row);
+      }
+    }
+    const label = intent.label ? ['label:' + quote(intent.label)] : [];
+    const exact = raw
+      ? ['(' + fields.map((field) => field + ':' + quote(raw)).join(' OR ') + ')']
+      : [];
+    if (![...filters, ...label, ...exact].length) return { results: [], description: '' };
+    await collect('release', [...filters, ...label, ...exact]);
+    if (raw && !intent.label && !intent.compilation)
+      await collect('recording', [...filters, 'recording:' + quote(raw)]);
+    if (raw && results.size < 5) {
+      const tokens =
+        raw
+          .toLowerCase()
+          .match(/[\p{L}\p{N}]+/gu)
+          ?.slice(0, 12) || [];
+      const fuzzy = tokens.map(
+        (token) =>
+          '(' +
+          fields
+            .slice(0, 3)
+            .map((field) => field + ':' + token + (token.length >= 4 ? '~1' : ''))
+            .join(' OR ') +
+          ')',
+      );
+      if (fuzzy.length) await collect('release', [...filters, ...label, ...fuzzy]);
+      if (fuzzy.length && !intent.label && !intent.compilation && results.size < 5)
+        await collect('recording', [
+          ...filters,
+          ...tokens.map((token) => 'recording:' + token + (token.length >= 4 ? '~1' : '')),
+        ]);
+    }
+    return { results: [...results.values()].slice(0, 20), description: intent.description };
+  }
   function summary(release, artist = '') {
     return {
       id: release.id,
@@ -142,7 +281,7 @@ globalThis.StudioCatalog = (() => {
       ),
     };
   }
-  async function search(title, artist, kind, sevenOnly = true) {
+  async function search(title, artist, kind, sevenOnly = true, active) {
     const terms = [];
     if (text(title))
       terms.push(
@@ -153,10 +292,15 @@ globalThis.StudioCatalog = (() => {
     if (text(artist)) terms.push('artist:' + quote(artist));
     if (!terms.length) return [];
     if (sevenOnly) terms.push('format:' + quote('7" Vinyl'));
-    const result = await request(kind === 'recording' ? 'recording' : 'release', {
-      query: terms.join(' AND '),
-      limit: '15',
-    });
+    const result = await request(
+      kind === 'recording' ? 'recording' : 'release',
+      {
+        query: terms.join(' AND '),
+        limit: '15',
+      },
+      active,
+    );
+    if (!result) return [];
     const releases =
       kind === 'recording'
         ? (result.recordings || []).flatMap((recording) =>
@@ -169,11 +313,16 @@ globalThis.StudioCatalog = (() => {
         unique.set(release.id, release);
     return [...unique.values()].slice(0, 20);
   }
-  async function edition(releaseId) {
+  async function edition(releaseId, active) {
     if (!id(releaseId)) throw Error('Edición no válida');
-    const release = await request('release/' + releaseId, {
-      inc: 'recordings+artist-credits+labels+isrcs',
-    });
+    const release = await request(
+      'release/' + releaseId,
+      {
+        inc: 'recordings+artist-credits+labels+isrcs',
+      },
+      active,
+    );
+    if (!release) return null;
     const artist = credit(release);
     const tracks = (release.media || [])
       .flatMap((medium, mediumIndex) =>
@@ -196,9 +345,9 @@ globalThis.StudioCatalog = (() => {
       tracks,
     };
   }
-  async function openAudio(ids) {
+  async function openAudio(ids, active) {
     const requested = [...new Set(ids.filter(id))];
-    if (!requested.length) return {};
+    if (!requested.length || !active()) return {};
     // P4404 enlaza una grabación concreta de MusicBrainz, no solo el título de la obra.
     const query = `SELECT DISTINCT ?mbid ?file WHERE {
       VALUES ?mbid { ${requested.map(quote).join(' ')} }
@@ -225,7 +374,7 @@ globalThis.StudioCatalog = (() => {
         // Una referencia incompleta no es un archivo reproducible.
       }
     }
-    if (!matches.length) return {};
+    if (!matches.length || !active()) return {};
     const metadata = await json(
       commons + '/w/api.php',
       {
@@ -267,11 +416,14 @@ globalThis.StudioCatalog = (() => {
     }
     return playable;
   }
-  async function audioForTracks(tracks) {
+  async function audioForTracks(tracks, active = () => true) {
     const selected = tracks.filter(Boolean);
     let audio;
     try {
-      audio = await openAudio(selected.map((track) => track.id));
+      audio = await openAudio(
+        selected.map((track) => track.id),
+        active,
+      );
     } catch (error) {
       if (!selected.some((track) => track.isrcs?.length)) throw error;
       audio = {};
@@ -279,6 +431,7 @@ globalThis.StudioCatalog = (() => {
     for (const track of selected) {
       if (audio[track.id]) continue;
       for (const isrc of track.isrcs || []) {
+        if (!active()) return audio;
         if (!/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/i.test(isrc)) continue;
         const response = await json('https://api.audius.co/v1/tracks', {
           isrc,
@@ -324,6 +477,8 @@ globalThis.StudioCatalog = (() => {
     releaseLink,
     mediaFor,
     search,
+    contextualSearch,
+    interpretSearch,
     edition,
     openAudio,
     audioForTracks,
