@@ -1,3 +1,9 @@
+# 7.44.0
+
+- La búsqueda parte de vinilos de 7″ y muestra la portada al elegir una edición.
+- Al abrir Discos, la colección busca las fichas que faltan. Si aparecen varias ediciones, puedes elegir la tuya. La vinculación conserva los campos del disco.
+- Cada canción muestra su control de audio. Se reproduce la grabación abierta de Commons o la muestra que el proveedor Audius ofrece para esa grabación, cuando está disponible.
+
 # 7.43.0
 
 - Busca ediciones y canciones en MusicBrainz al crear o editar un disco y elige una pista para cada cara.
