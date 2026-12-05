@@ -1,3 +1,7 @@
+# 7.47.0
+
+- El catálogo ignora mayúsculas y espacios sobrantes. Sugiere nombres completos a partir de fragmentos y agrupa las correcciones que coinciden en la misma palabra.
+
 # 7.46.0
 
 - MusicBrainz sugiere nombres y títulos mientras escribes y recupera coincidencias con letras omitidas o transpuestas. Si aplica una corrección, puedes repetir la consulta original.
