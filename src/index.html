@@ -796,6 +796,13 @@
                               <option value="recording">Canción</option>
                             </select>
                           </label>
+                          <label
+                            >Formato
+                            <select v-model="catalogSevenOnly">
+                              <option :value="true">Vinilo de 7″</option>
+                              <option :value="false">Todos los formatos</option>
+                            </select>
+                          </label>
                           <button
                             type="button"
                             class="catalog-button"
@@ -835,6 +842,19 @@
                           </button>
                         </div>
                         <template v-if="catalogEdition">
+                          <img
+                            v-if="catalogEdition.front"
+                            :key="catalogEdition.id"
+                            :src="
+                              'https://coverartarchive.org/release/' +
+                              catalogEdition.id +
+                              '/front-250'
+                            "
+                            width="96"
+                            height="96"
+                            alt="Carátula de la edición seleccionada"
+                            @error="$event.target.hidden = true"
+                          />
                           <div
                             v-if="catalogEdition.tracks.length"
                             class="catalog-search-fields catalog-side-fields"
@@ -1512,9 +1532,9 @@
                       ×
                     </button>
                     <small>
-                      <a :href="playingCatalog.source" target="_blank" rel="noopener noreferrer"
-                        >Wikimedia Commons</a
-                      >
+                      <a :href="playingCatalog.source" target="_blank" rel="noopener noreferrer">{{
+                        playingCatalog.provider || 'Wikimedia Commons'
+                      }}</a>
                       <span v-if="playingCatalog.credit"> · {{ playingCatalog.credit }}</span>
                       ·
                       <a
@@ -1528,8 +1548,7 @@
                   <div class="table-scroll desktop-disc-table">
                     <table
                       :style="{
-                        minWidth:
-                          visibleColumns.length * 160 + 96 + (libraryHasCatalog ? 132 : 0) + 'px',
+                        minWidth: visibleColumns.length * 160 + 228 + 'px',
                       }"
                     >
                       <thead>
@@ -1551,7 +1570,7 @@
                               {{ sortKey === col.key ? (sortDirection === 1 ? '↑' : '↓') : '↕' }}
                             </button>
                           </th>
-                          <th v-if="libraryHasCatalog">Catálogo</th>
+                          <th>Catálogo</th>
                           <th>Acciones</th>
                         </tr>
                         <tr class="filter-row">
@@ -1563,7 +1582,7 @@
                               :placeholder="'Filtrar ' + col.label"
                             />
                           </th>
-                          <th v-if="libraryHasCatalog"></th>
+                          <th></th>
                           <th></th>
                         </tr>
                       </thead>
@@ -1614,11 +1633,14 @@
                               "
                             />
                           </td>
-                          <td v-if="libraryHasCatalog" data-label="Catálogo">
+                          <td data-label="Catálogo">
                             <catalog-media
                               :record="card"
                               :playing="playingCatalog"
                               @play="playCatalog"
+                              :lookup="catalogChecks[catalogKey(card)]"
+                              @retry="retryDisc"
+                              @link="linkDisc"
                             ></catalog-media>
                           </td>
                           <td>
@@ -1712,6 +1734,9 @@
                         :record="card"
                         :playing="playingCatalog"
                         @play="playCatalog"
+                        :lookup="catalogChecks[catalogKey(card)]"
+                        @retry="retryDisc"
+                        @link="linkDisc"
                       ></catalog-media>
                       <div
                         class="mobile-disc-footer"
