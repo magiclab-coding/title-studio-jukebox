@@ -20,6 +20,17 @@ globalThis.StudioCatalog = (() => {
     return null;
   };
   function normalizeAudio(audio) {
+    if (audio?.provider === 'Audius' && /^[a-zA-Z0-9]+$/.test(audio.trackId || '')) {
+      const source = safeUrl(audio.source, 'audius.co');
+      if (!source) return undefined;
+      return {
+        provider: 'Audius',
+        trackId: audio.trackId,
+        url: 'https://api.audius.co/v1/tracks/' + audio.trackId + '/stream?preview=true',
+        source: source.href,
+        licenseName: 'Muestra oficial',
+      };
+    }
     const url = safeUrl(audio?.url, 'upload.wikimedia.org');
     const source = safeUrl(audio?.source, 'commons.wikimedia.org');
     if (
@@ -40,6 +51,7 @@ globalThis.StudioCatalog = (() => {
   function normalize(record) {
     if (!id(record?.releaseId)) return undefined;
     const catalog = { releaseId: record.releaseId, front: record.front === true };
+    if (record.audioChecked) catalog.audioChecked = true;
     for (const side of ['a', 'b']) {
       const take = record[side];
       if (id(take?.id)) {
@@ -130,7 +142,7 @@ globalThis.StudioCatalog = (() => {
       ),
     };
   }
-  async function search(title, artist, kind) {
+  async function search(title, artist, kind, sevenOnly = true) {
     const terms = [];
     if (text(title))
       terms.push(
@@ -140,6 +152,7 @@ globalThis.StudioCatalog = (() => {
       );
     if (text(artist)) terms.push('artist:' + quote(artist));
     if (!terms.length) return [];
+    if (sevenOnly) terms.push('format:' + quote('7" Vinyl'));
     const result = await request(kind === 'recording' ? 'recording' : 'release', {
       query: terms.join(' AND '),
       limit: '15',
@@ -152,13 +165,14 @@ globalThis.StudioCatalog = (() => {
         : (result.releases || []).map((release) => summary(release));
     const unique = new Map();
     for (const release of releases)
-      if (id(release.id) && !unique.has(release.id)) unique.set(release.id, release);
+      if (id(release.id) && (!sevenOnly || release.format.split(' · ').includes('7" Vinyl')))
+        unique.set(release.id, release);
     return [...unique.values()].slice(0, 20);
   }
   async function edition(releaseId) {
     if (!id(releaseId)) throw Error('Edición no válida');
     const release = await request('release/' + releaseId, {
-      inc: 'recordings+artist-credits+labels',
+      inc: 'recordings+artist-credits+labels+isrcs',
     });
     const artist = credit(release);
     const tracks = (release.media || [])
@@ -166,6 +180,7 @@ globalThis.StudioCatalog = (() => {
         (medium.tracks || []).map((track, trackIndex) => ({
           key: mediumIndex + ':' + trackIndex,
           id: id(track.recording?.id) ? track.recording.id : '',
+          isrcs: track.recording?.isrcs || [],
           position: text(track.number) || String(trackIndex + 1),
           title: text(track.title || track.recording?.title),
           artist: credit(track) || credit(track.recording) || artist,
@@ -252,5 +267,66 @@ globalThis.StudioCatalog = (() => {
     }
     return playable;
   }
-  return { normalize, cover, releaseLink, mediaFor, search, edition, openAudio };
+  async function audioForTracks(tracks) {
+    const selected = tracks.filter(Boolean);
+    let audio;
+    try {
+      audio = await openAudio(selected.map((track) => track.id));
+    } catch (error) {
+      if (!selected.some((track) => track.isrcs?.length)) throw error;
+      audio = {};
+    }
+    for (const track of selected) {
+      if (audio[track.id]) continue;
+      for (const isrc of track.isrcs || []) {
+        if (!/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/i.test(isrc)) continue;
+        const response = await json('https://api.audius.co/v1/tracks', {
+          isrc,
+          app_name: 'TitleStudio',
+        }).catch(() => null);
+        const candidate = response?.data?.find(
+          (item) => item.isrc?.toUpperCase() === isrc.toUpperCase() && item.preview_cid,
+        );
+        if (!candidate) continue;
+        const preview = normalizeAudio({
+          provider: 'Audius',
+          trackId: candidate.id,
+          source: 'https://audius.co' + candidate.permalink,
+        });
+        if (preview) {
+          audio[track.id] = preview;
+          break;
+        }
+      }
+    }
+    return audio;
+  }
+  const comparable = (value) => text(value).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
+  function matchSides(record, release) {
+    const sides = {};
+    for (const side of ['a', 'b']) {
+      if (!text(record[side])) continue;
+      const artist = side === 'b' ? record.artistB || record.artist : record.artist;
+      if (!text(artist)) return null;
+      const matches = release.tracks.filter(
+        (track) =>
+          comparable(track.title) === comparable(record[side]) &&
+          comparable(track.artist) === comparable(artist),
+      );
+      if (matches.length !== 1 || !matches[0].id) return null;
+      sides[side] = matches[0];
+    }
+    return Object.keys(sides).length && (!sides.a || sides.a.key !== sides.b?.key) ? sides : null;
+  }
+  return {
+    normalize,
+    cover,
+    releaseLink,
+    mediaFor,
+    search,
+    edition,
+    openAudio,
+    audioForTracks,
+    matchSides,
+  };
 })();

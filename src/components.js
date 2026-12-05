@@ -322,8 +322,8 @@ globalThis.StudioComponents = {
     </label>`,
   },
   CatalogMedia: {
-    props: { record: Object, playing: Object },
-    emits: ['play'],
+    props: { record: Object, playing: Object, lookup: Object },
+    emits: ['play', 'link', 'retry'],
     computed: {
       href() {
         return StudioCatalog.releaseLink(this.record.catalog);
@@ -332,20 +332,39 @@ globalThis.StudioComponents = {
         return StudioCatalog.cover(this.record.catalog);
       },
       sides() {
-        return ['a', 'b'].filter((side) => StudioCatalog.mediaFor(this.record, side));
+        return ['a', 'b'].filter((side) => this.record[side]);
       },
     },
-    template: `<div v-if="href" class="catalog-media">
-      <a :href="href" target="_blank" rel="noopener noreferrer" :aria-label="'Edición en MusicBrainz de ' + record.number">
+    methods: {
+      playable(side) {
+        return Boolean(StudioCatalog.mediaFor(this.record, side));
+      },
+    },
+    template: `<div class="catalog-media">
+      <a v-if="href" :href="href" target="_blank" rel="noopener noreferrer" :aria-label="'Edición en MusicBrainz de ' + record.number">
         <img v-if="cover" :src="cover" loading="lazy" decoding="async" width="38" height="38" alt="Carátula"
           @error="$event.target.hidden = true" />
         <span>Ficha</span>
       </a>
       <button v-for="side in sides" :key="side" type="button" class="control-icon row-icon"
-        :aria-label="(playing?.id === record.id && playing.side === side ? 'Detener' : 'Reproducir') + ' cara ' + side.toUpperCase() + ' · ' + record[side]"
+        :disabled="!playable(side)"
+        :title="playable(side) ? record[side] : 'Sin audio disponible'"
+        :aria-label="(!playable(side) ? 'Sin audio para' : playing?.id === record.id && playing.side === side ? 'Detener' : 'Reproducir') + ' cara ' + side.toUpperCase() + ' · ' + record[side]"
         @click="$emit('play', record, side)">
         <span aria-hidden="true">{{ playing?.id === record.id && playing.side === side ? '■' : '▶' }} {{ side.toUpperCase() }}</span>
       </button>
+      <small v-if="href && sides.some(side => !playable(side))">Sin audio · {{ sides.filter(side => !playable(side)).join(' / ').toUpperCase() }}</small>
+      <template v-if="!href && lookup">
+        <small>{{ lookup.message }}</small>
+        <select v-if="lookup.choices.length" aria-label="Vincular edición" :disabled="lookup.linking"
+          @change="$emit('link', record, $event.target.value); $event.target.selectedIndex = 0">
+          <option value="">Elegir edición…</option>
+          <option v-for="edition in lookup.choices" :key="edition.id" :value="edition.id">
+            {{ [edition.title, edition.date, edition.country, edition.reference].filter(Boolean).join(' · ') }}
+          </option>
+        </select>
+        <button v-else-if="lookup.message !== 'Buscando ficha…'" type="button" @click="$emit('retry', record)">Volver a buscar</button>
+      </template>
     </div>`,
   },
   RecordFields: {

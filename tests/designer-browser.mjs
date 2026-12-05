@@ -51,6 +51,7 @@ try {
     const releaseId = 'acebc449-3131-4717-9e88-394e05adcd4f';
     const recordingA = 'c0d18935-362b-4859-8129-0ceaa17d0984';
     const recordingB = 'ade07ba8-a4ee-49c7-8fd1-91a00f67841c';
+    let officialPreview = false;
     const artist = 'Artista de prueba';
     const release = {
       id: releaseId,
@@ -60,12 +61,42 @@ try {
       country: 'ES',
       'label-info': [{ 'catalog-number': 'TS-001', label: { name: 'Sello de prueba' } }],
     };
-    const track = (number, title, id) => ({ number, title, recording: { id } });
+    const track = (number, title, id) => ({
+      number,
+      title,
+      recording: { id, isrcs: number === 'B' && officialPreview ? ['ESABC2600001'] : [] },
+    });
     try {
+      await page.route('https://api.audius.co/v1/tracks?**', (route) => {
+        assert.equal(new URL(route.request().url()).searchParams.get('isrc'), 'ESABC2600001');
+        return route.fulfill({
+          json: {
+            data: [
+              {
+                id: 'TEST',
+                isrc: 'ESABC2600001',
+                preview_cid: 'clip',
+                permalink: '/artista/cancion',
+              },
+            ],
+          },
+        });
+      });
       await page.route('https://musicbrainz.org/ws/2/**', async (route) => {
         const url = new URL(route.request().url());
         const headers = { 'access-control-allow-origin': '*' };
-        if (url.pathname === '/ws/2/release') {
+        if (url.pathname === '/ws/2/recording') {
+          const query = url.searchParams.get('query');
+          await route.fulfill({
+            headers,
+            json: {
+              recordings: query.toLowerCase().includes('canción abierta')
+                ? [{ releases: [{ ...release, media: [{ format: '7" Vinyl' }] }] }]
+                : [],
+            },
+          });
+        } else if (url.pathname === '/ws/2/release') {
+          assert.ok(url.searchParams.get('query').includes('format:'));
           assert.match(url.searchParams.get('query'), /catno:"TS-001"/);
           await route.fulfill({
             headers,
@@ -160,6 +191,9 @@ try {
       await page.route('https://upload.wikimedia.org/wikipedia/commons/**', (route) =>
         route.fulfill({ contentType: 'audio/wav', body: wav }),
       );
+      await page.route('https://api.audius.co/v1/tracks/TEST/stream?preview=true', (route) =>
+        route.fulfill({ contentType: 'audio/wav', body: wav }),
+      );
       await page.goto('http://127.0.0.1:' + server.address().port);
       await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
       await page.getByRole('button', { name: 'Añadir disco', exact: true }).click();
@@ -168,6 +202,7 @@ try {
       await dialog.getByLabel('Título o referencia', { exact: true }).fill('TS-001');
       await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
       await dialog.getByRole('button', { name: /Sencillo de prueba/ }).click();
+      await dialog.getByRole('img', { name: 'Carátula de la edición seleccionada' }).waitFor();
       await dialog.getByRole('button', { name: 'Usar estas pistas' }).click();
       await dialog.getByText('Datos importados. Revísalos antes de guardar.').waitFor();
       assert.equal(
@@ -207,6 +242,23 @@ try {
       await page.getByRole('button', { name: 'Cerrar reproductor', exact: true }).click();
       await page.reload();
       await play.waitFor();
+      // Simula un disco manual guardado antes de que existiera el catálogo.
+      officialPreview = true;
+      await page.evaluate(() => {
+        const saved = JSON.parse(localStorage.getItem('title-studio-v3'));
+        const card = saved.collections.flatMap((group) => group.cards).find((card) => card.catalog);
+        delete card.catalog;
+        card.a = card.a.toUpperCase();
+        localStorage.setItem('title-studio-v3', JSON.stringify(saved));
+      });
+      await page.reload();
+      await play.waitFor({ timeout: 60000 });
+      assert.match(await play.getAttribute('aria-label'), /CANCIÓN ABIERTA/);
+      await media.getByRole('button', { name: /Reproducir cara B/ }).click();
+      assert.equal(
+        await page.locator('.catalog-player audio').getAttribute('src'),
+        'https://api.audius.co/v1/tracks/TEST/stream?preview=true',
+      );
       assert.deepEqual(errors, [], 'Sin errores en el catálogo abierto');
     } finally {
       await page.close();

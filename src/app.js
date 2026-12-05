@@ -1377,6 +1377,7 @@ createApp({
     const catalogTitle = ref('');
     const catalogArtist = ref('');
     const catalogKind = ref('release');
+    const catalogSevenOnly = ref(true);
     const catalogResults = ref([]);
     const catalogEdition = ref(null);
     const catalogTrackA = ref('');
@@ -1389,6 +1390,7 @@ createApp({
       catalogTitle.value = '';
       catalogArtist.value = '';
       catalogKind.value = 'release';
+      catalogSevenOnly.value = true;
       catalogResults.value = [];
       catalogEdition.value = null;
       catalogTrackA.value = catalogTrackB.value = '';
@@ -1407,6 +1409,7 @@ createApp({
           catalogTitle.value,
           catalogArtist.value,
           catalogKind.value,
+          catalogSevenOnly.value,
         );
         if (request !== catalogRequest) return;
         catalogResults.value = results;
@@ -1455,7 +1458,7 @@ createApp({
       let audio = {};
       let unavailable = false;
       try {
-        audio = await StudioCatalog.openAudio([a?.id, b?.id]);
+        audio = await StudioCatalog.audioForTracks([a, b]);
       } catch {
         unavailable = true;
       }
@@ -1477,6 +1480,7 @@ createApp({
         year: edition.year,
         catalog: StudioCatalog.normalize({
           releaseId: edition.id,
+          audioChecked: !unavailable,
           front: edition.front,
           a: take(a),
           b: take(b),
@@ -1487,7 +1491,111 @@ createApp({
         ? 'Datos importados. No se pudo consultar el audio abierto.'
         : 'Datos importados. Revísalos antes de guardar.';
     }
-    const libraryHasCatalog = computed(() => cards.value.some((card) => card.catalog));
+    const catalogChecks = ref({});
+    const catalogKey = (card) =>
+      JSON.stringify([card.id, card.a, card.b, card.artist, card.artistB, card.year, card.label]);
+    const pendingDiscs = computed(() =>
+      view.value === 'collection'
+        ? cards.value.filter(
+            (card) =>
+              !card.catalog?.audioChecked && (card.a || card.b) && (card.artist || card.artistB),
+          )
+        : [],
+    );
+    let checkingDiscs = false;
+    async function linkDisc(card, releaseId, automatic = false) {
+      const key = catalogKey(card);
+      const state = catalogChecks.value[key];
+      if (!state || state.linking) return;
+      state.linking = true;
+      try {
+        const release = await StudioCatalog.edition(releaseId);
+        const sides = StudioCatalog.matchSides(card, release);
+        if (
+          !sides ||
+          (automatic &&
+            ((card.year && String(card.year) !== release.year) ||
+              (card.label && card.label.trim().toLowerCase() !== release.label.toLowerCase())))
+        ) {
+          state.message = 'Revisa la edición y las pistas en Editar disco.';
+          return;
+        }
+        let audio = {};
+        try {
+          audio = await StudioCatalog.audioForTracks(Object.values(sides));
+        } catch {
+          // La ficha se puede vincular aunque un proveedor de audio esté desconectado.
+        }
+        if (!cards.value.includes(card) || catalogKey(card) !== key || card.catalog) return;
+        const catalog = { releaseId, front: release.front, audioChecked: true };
+        for (const [side, track] of Object.entries(sides)) {
+          catalog[side] = {
+            id: track.id,
+            title: card[side],
+            artist: side === 'b' ? card.artistB || card.artist : card.artist,
+            audio: audio[track.id],
+          };
+        }
+        card.catalog = StudioCatalog.normalize(catalog);
+      } catch {
+        state.message = 'No se pudo cargar la ficha.';
+      } finally {
+        state.linking = false;
+      }
+    }
+    async function checkDiscs() {
+      if (checkingDiscs) return;
+      checkingDiscs = true;
+      try {
+        let card;
+        while (
+          (card = pendingDiscs.value.find((entry) => !catalogChecks.value[catalogKey(entry)]))
+        ) {
+          const key = catalogKey(card);
+          catalogChecks.value[key] = { message: 'Buscando ficha…', choices: [] };
+          const state = catalogChecks.value[key];
+          try {
+            if (card.catalog) {
+              // Las copias de 7.43 ya guardan la edición y la grabación elegidas.
+              const previous = card.catalog;
+              const release = await StudioCatalog.edition(previous.releaseId);
+              const missing = ['a', 'b'].filter((side) => previous[side] && !previous[side].audio);
+              const tracks = missing.map((side) =>
+                release.tracks.find((track) => track.id === previous[side].id),
+              );
+              const found = await StudioCatalog.audioForTracks(tracks);
+              if (
+                !cards.value.includes(card) ||
+                card.catalog !== previous ||
+                key !== catalogKey(card)
+              )
+                continue;
+              for (const side of missing) previous[side].audio = found[previous[side].id];
+              previous.audioChecked = true;
+              continue;
+            }
+            const choices = await StudioCatalog.search(
+              card.a || card.b,
+              card.a ? card.artist : card.artistB || card.artist,
+              'recording',
+            );
+            if (!cards.value.includes(card) || key !== catalogKey(card)) continue;
+            state.choices = choices;
+            state.message = choices.length ? 'Selecciona la edición' : 'Sin coincidencias en 7″';
+            if (choices.length === 1 && card.a && card.b) await linkDisc(card, choices[0].id, true);
+          } catch {
+            state.message = 'Catálogo sin conexión';
+          }
+        }
+      } finally {
+        checkingDiscs = false;
+      }
+    }
+    function retryDisc(card) {
+      delete catalogChecks.value[catalogKey(card)];
+      checkDiscs();
+    }
+    watch(() => pendingDiscs.value.map(catalogKey), checkDiscs, { immediate: true });
     const playingCatalog = ref(null);
     const catalogAudio = ref(null);
     watch(playingCatalog, () => catalogAudio.value?.pause(), { flush: 'sync' });
@@ -1507,7 +1615,7 @@ createApp({
       });
     }
     function catalogPlaybackError() {
-      notify('No se pudo reproducir el archivo. Prueba en Wikimedia Commons.');
+      notify('No se pudo reproducir el audio. Puedes abrir la fuente desde el reproductor.');
     }
     watch([view, activeCollection], () => (playingCatalog.value = null));
     watch(pagedCatalogRecord, (audio) => {
@@ -3548,7 +3656,11 @@ createApp({
       searchCatalog,
       selectCatalogEdition,
       applyCatalogEdition,
-      libraryHasCatalog,
+      catalogChecks,
+      catalogKey,
+      linkDisc,
+      retryDisc,
+      catalogSevenOnly,
       playingCatalog,
       catalogAudio,
       playCatalog,
