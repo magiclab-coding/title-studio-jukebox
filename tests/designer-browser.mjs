@@ -97,7 +97,12 @@ try {
           });
         } else if (url.pathname === '/ws/2/release') {
           assert.ok(url.searchParams.get('query').includes('format:'));
-          assert.match(url.searchParams.get('query'), /catno:"TS-001"/);
+          const query = url.searchParams.get('query');
+          assert.ok(
+            query.includes('catno:"TS-001"') ||
+              query.includes('release:ts ') ||
+              (query.includes('tag:"soul"') && query.includes('date:1979*')),
+          );
           await route.fulfill({
             headers,
             json: { releases: [{ ...release, media: [{ format: '7" Vinyl' }] }] },
@@ -196,11 +201,35 @@ try {
       );
       await page.goto('http://127.0.0.1:' + server.address().port);
       await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
+      assert.equal(await page.locator('.catalog-media').count(), 0);
+      await page
+        .locator('.icon-rail')
+        .getByRole('button', { name: 'Ajustes', exact: true })
+        .click();
+      const catalogToggle = page.getByRole('checkbox', { name: 'Catálogo externo' });
+      assert.equal(await catalogToggle.isChecked(), false);
+      await catalogToggle.check();
+      await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
       await page.getByRole('button', { name: 'Añadir disco', exact: true }).click();
       const dialog = page.locator('.card-form-modal');
       await dialog.getByText('Buscar en MusicBrainz', { exact: true }).click();
-      await dialog.getByLabel('Título o referencia', { exact: true }).fill('TS-001');
+      const intents = await page.evaluate(() => [
+        StudioCatalog.interpretSearch('discis de soul de 1979'),
+        StudioCatalog.interpretSearch('gramdws hits de Queen'),
+        StudioCatalog.interpretSearch('soul de finales de los 70, preferiblemente Motown'),
+      ]);
+      assert.equal(intents[0].description, 'soul · 1979');
+      assert.equal(intents[1].description, 'grandes éxitos · queen');
+      assert.equal(intents[2].description, 'soul · 1977–1979 · motown');
+      await dialog.getByLabel('Qué buscas', { exact: true }).fill('TS-001');
       await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await dialog
+        .getByRole('img', { name: 'Carátula de Sencillo de prueba', exact: true })
+        .waitFor();
+      await dialog.screenshot({
+        path: `.test-artifacts/catalogo-resultados-${width}.png`,
+        animations: 'disabled',
+      });
       await dialog.getByRole('button', { name: /Sencillo de prueba/ }).click();
       await dialog.getByRole('img', { name: 'Carátula de la edición seleccionada' }).waitFor();
       await dialog.getByRole('button', { name: 'Usar estas pistas' }).click();

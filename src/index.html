@@ -762,40 +762,24 @@
                       </p>
                       <details
                         v-if="
-                          (editorMode === 'create' && insertMode === 'new') ||
-                          (editorMode === 'edit' && editorContext === 'discs')
+                          settings.externalCatalog &&
+                          ((editorMode === 'create' && insertMode === 'new') ||
+                            (editorMode === 'edit' && editorContext === 'discs'))
                         "
                         class="catalog-search"
                       >
                         <summary>Buscar en MusicBrainz</summary>
                         <div class="catalog-search-fields" @keydown.enter.prevent="searchCatalog">
                           <label
-                            >Artista<input
-                              v-model="catalogArtist"
-                              maxlength="160"
-                              placeholder="Artista"
-                          /></label>
-                          <label
-                            >{{ catalogKind === 'recording' ? 'Canción' : 'Título o referencia' }}
+                            >Qué buscas
                             <input
                               v-model="catalogTitle"
                               maxlength="160"
-                              :placeholder="
-                                catalogKind === 'recording'
-                                  ? 'Título de la canción'
-                                  : 'Título o referencia del sello'
-                              "
+                              placeholder="Soul de 1979, Queen, Motown…"
                             />
                           </label>
                         </div>
                         <div class="catalog-search-fields">
-                          <label
-                            >Buscar por
-                            <select v-model="catalogKind">
-                              <option value="release">Edición o referencia</option>
-                              <option value="recording">Canción</option>
-                            </select>
-                          </label>
                           <label
                             >Formato
                             <select v-model="catalogSevenOnly">
@@ -806,9 +790,7 @@
                           <button
                             type="button"
                             class="catalog-button"
-                            :disabled="
-                              catalogBusy || !(catalogTitle.trim() || catalogArtist.trim())
-                            "
+                            :disabled="catalogBusy || !catalogTitle.trim()"
                             @click="searchCatalog"
                           >
                             Buscar
@@ -817,6 +799,21 @@
                         <p v-if="catalogBusy || catalogMessage" class="small-muted" role="status">
                           {{ catalogMessage || 'Consultando MusicBrainz…' }}
                         </p>
+                        <button
+                          v-if="
+                            !catalogBusy &&
+                            catalogSevenOnly &&
+                            catalogMessage.startsWith('Sin resultados')
+                          "
+                          type="button"
+                          class="catalog-button"
+                          @click="
+                            catalogSevenOnly = false;
+                            searchCatalog();
+                          "
+                        >
+                          Buscar en todos los formatos
+                        </button>
                         <div
                           v-if="catalogResults.length"
                           class="source-record-list catalog-results"
@@ -830,6 +827,17 @@
                             :disabled="catalogBusy"
                             @click="selectCatalogEdition(release.id)"
                           >
+                            <img
+                              :src="
+                                'https://coverartarchive.org/release/' + release.id + '/front-250'
+                              "
+                              :alt="'Carátula de ' + release.title"
+                              width="56"
+                              height="56"
+                              loading="lazy"
+                              decoding="async"
+                              @error="$event.target.hidden = true"
+                            />
                             <strong
                               >{{ release.title
                               }}{{ release.artist ? ' · ' + release.artist : '' }}</strong
@@ -1513,7 +1521,7 @@
                       /></label>
                     </div>
                   </details>
-                  <div v-if="playingCatalog" class="catalog-player">
+                  <div v-if="settings.externalCatalog && playingCatalog" class="catalog-player">
                     <strong>{{ playingCatalog.title }}</strong>
                     <audio
                       :key="playingCatalog.url"
@@ -1548,7 +1556,10 @@
                   <div class="table-scroll desktop-disc-table">
                     <table
                       :style="{
-                        minWidth: visibleColumns.length * 160 + 228 + 'px',
+                        minWidth:
+                          visibleColumns.length * 160 +
+                          (settings.externalCatalog ? 228 : 96) +
+                          'px',
                       }"
                     >
                       <thead>
@@ -1570,7 +1581,7 @@
                               {{ sortKey === col.key ? (sortDirection === 1 ? '↑' : '↓') : '↕' }}
                             </button>
                           </th>
-                          <th>Catálogo</th>
+                          <th v-if="settings.externalCatalog">Catálogo</th>
                           <th>Acciones</th>
                         </tr>
                         <tr class="filter-row">
@@ -1582,7 +1593,7 @@
                               :placeholder="'Filtrar ' + col.label"
                             />
                           </th>
-                          <th></th>
+                          <th v-if="settings.externalCatalog"></th>
                           <th></th>
                         </tr>
                       </thead>
@@ -1633,7 +1644,7 @@
                               "
                             />
                           </td>
-                          <td data-label="Catálogo">
+                          <td v-if="settings.externalCatalog" data-label="Catálogo">
                             <catalog-media
                               :record="card"
                               :playing="playingCatalog"
@@ -1731,6 +1742,7 @@
                         Año · {{ card.year || '—' }}
                       </p>
                       <catalog-media
+                        v-if="settings.externalCatalog"
                         :record="card"
                         :playing="playingCatalog"
                         @play="playCatalog"
@@ -2243,6 +2255,10 @@
               <!-- Ajustes de jukeboxes y mantenimiento. -->
               <template v-if="view === 'settings'"
                 ><section class="panel settings">
+                  <label>
+                    <input type="checkbox" v-model="settings.externalCatalog" />
+                    Catálogo externo
+                  </label>
                   <h2>Ajustes de la jukebox</h2>
                   <div class="manager-row jukebox-manager">
                     <label class="composition-select">
