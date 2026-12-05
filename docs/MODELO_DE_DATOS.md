@@ -10,6 +10,18 @@ separado. La línea central de la etiqueta une los artistas con `/`.
 Editar en **Discos** modifica los datos originales. Mover un disco entre
 colecciones conserva su identificador y las referencias de las composiciones.
 
+**Buscar en MusicBrainz** permite elegir una edición, asignar una pista a cada
+cara y revisar los datos antes de guardar. La referencia del sello sirve para
+buscar la edición. El número de selección sigue perteneciendo a la jukebox.
+La consulta se hace al pulsar **Buscar** y el alta manual sigue disponible.
+
+Los discos vinculados guardan en `catalog` el identificador de la edición,
+la disponibilidad de portada y los identificadores de grabación por cara.
+El audio aparece si Wikidata vincula esa grabación a un archivo de Commons
+con licencia admitida. Se conservan el enlace, la licencia y el crédito.
+Si se cambian el artista o la canción, se oculta el audio de la cara modificada.
+Las copias JSON conservan la procedencia. CSV y Excel exportan los campos tabulares.
+
 ## Composiciones y posiciones
 
 Cada composición tiene identificador, nombre, hojas, `jukeboxId` e `items`. Cada posición

@@ -2739,6 +2739,82 @@ label select {
   height: auto;
   display: block;
 }
+/* Consulta de ediciones y medios en la lista de discos. */
+.catalog-search,
+.catalog-player {
+  border: 1px solid #d6dfd8;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.catalog-search summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.catalog-search-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+  margin-top: 8px;
+}
+.catalog-search-fields label {
+  margin-bottom: 0;
+  min-width: 0;
+}
+.catalog-search-fields select {
+  min-height: 44px;
+  text-overflow: ellipsis;
+}
+.catalog-search .catalog-results {
+  max-height: 150px;
+  margin: 8px 0;
+}
+.catalog-search .catalog-button {
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 1px solid #c6d6ce;
+  border-radius: 8px;
+  color: #29473d;
+  font-weight: 600;
+}
+.catalog-button:disabled {
+  opacity: 0.5;
+}
+.catalog-side-fields {
+  margin-bottom: 8px;
+}
+.catalog-media,
+.catalog-media a,
+.catalog-player {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.catalog-media a,
+.catalog-player a {
+  color: #29473d;
+  text-decoration: underline;
+}
+.catalog-media img {
+  flex: 0 0 38px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+.catalog-media .row-icon {
+  width: auto;
+  min-width: 32px;
+  padding-inline: 5px;
+  font-size: 11px;
+}
+.catalog-player small {
+  flex-basis: 100%;
+}
+.catalog-player audio {
+  width: min(260px, 85%);
+  height: 34px;
+}
 .modal-footer {
   display: flex;
   justify-content: flex-end;

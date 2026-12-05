@@ -270,7 +270,9 @@ const normalize = (c) => {
   const style =
     { classic: 'arrows', mint: 'ribbon', midnight: 'block' }[c.style] || c.style || 'classic-box';
   const t = templates.find((t) => t.id === style) || templates[0];
-  const parts = !c.artistB ? String(c.artist || '').split(/\s+\/\s+/) : [c.artist || ''];
+  const catalog = c.catalog && globalThis.StudioCatalog.normalize(c.catalog);
+  const parts =
+    !c.artistB && !catalog ? String(c.artist || '').split(/\s+\/\s+/) : [c.artist || ''];
   return {
     id: uid(),
     artist: '',
@@ -288,6 +290,7 @@ const normalize = (c) => {
     artistInk: t.artistInk || '#202020',
     showMeta: false,
     ...c,
+    catalog,
     style,
     number: selectionText(c.number),
     rpm: c.rpm || '45 RPM',
@@ -1370,6 +1373,147 @@ createApp({
       draft = ref(normalize({})),
       pendingSlot = ref(null),
       editorSource = ref(null);
+    // La búsqueda externa prepara el mismo borrador que el alta manual.
+    const catalogTitle = ref('');
+    const catalogArtist = ref('');
+    const catalogKind = ref('release');
+    const catalogResults = ref([]);
+    const catalogEdition = ref(null);
+    const catalogTrackA = ref('');
+    const catalogTrackB = ref('');
+    const catalogBusy = ref(false);
+    const catalogMessage = ref('');
+    let catalogRequest = 0;
+    watch([editorDialog, insertMode], () => {
+      catalogRequest++;
+      catalogTitle.value = '';
+      catalogArtist.value = '';
+      catalogKind.value = 'release';
+      catalogResults.value = [];
+      catalogEdition.value = null;
+      catalogTrackA.value = catalogTrackB.value = '';
+      catalogMessage.value = '';
+      catalogBusy.value = false;
+    });
+    async function searchCatalog() {
+      if (catalogBusy.value || !(catalogTitle.value.trim() || catalogArtist.value.trim())) return;
+      const request = ++catalogRequest;
+      catalogBusy.value = true;
+      catalogMessage.value = '';
+      catalogResults.value = [];
+      catalogEdition.value = null;
+      try {
+        const results = await StudioCatalog.search(
+          catalogTitle.value,
+          catalogArtist.value,
+          catalogKind.value,
+        );
+        if (request !== catalogRequest) return;
+        catalogResults.value = results;
+        if (!results.length) catalogMessage.value = 'No se encontraron ediciones en MusicBrainz.';
+      } catch {
+        if (request === catalogRequest)
+          catalogMessage.value =
+            'MusicBrainz no respondió. Puedes reintentar o introducir el disco a mano.';
+      } finally {
+        if (request === catalogRequest) catalogBusy.value = false;
+      }
+    }
+    async function selectCatalogEdition(id) {
+      if (catalogBusy.value) return;
+      const request = ++catalogRequest;
+      catalogBusy.value = true;
+      catalogMessage.value = '';
+      try {
+        const edition = await StudioCatalog.edition(id);
+        if (request !== catalogRequest) return;
+        catalogEdition.value = edition;
+        const { tracks } = edition;
+        const a = tracks.find((track) => track.medium === 1 && /^A(?:1)?$/i.test(track.position));
+        const b = tracks.find((track) => track.medium === 1 && /^B(?:1)?$/i.test(track.position));
+        catalogTrackA.value = (a || tracks[0])?.key || '';
+        catalogTrackB.value =
+          (
+            b ||
+            (tracks.length === 2 ? tracks.find((track) => track.key !== catalogTrackA.value) : null)
+          )?.key || '';
+      } catch {
+        if (request === catalogRequest)
+          catalogMessage.value = 'No se pudo cargar la edición. Vuelve a seleccionarla.';
+      } finally {
+        if (request === catalogRequest) catalogBusy.value = false;
+      }
+    }
+    async function applyCatalogEdition() {
+      const edition = catalogEdition.value;
+      if (!edition || catalogBusy.value || !(catalogTrackA.value || catalogTrackB.value)) return;
+      const request = ++catalogRequest;
+      const a = edition.tracks.find((track) => track.key === catalogTrackA.value);
+      const b = edition.tracks.find((track) => track.key === catalogTrackB.value);
+      catalogBusy.value = true;
+      catalogMessage.value = 'Buscando audio abierto para las caras elegidas…';
+      let audio = {};
+      let unavailable = false;
+      try {
+        audio = await StudioCatalog.openAudio([a?.id, b?.id]);
+      } catch {
+        unavailable = true;
+      }
+      if (request !== catalogRequest) return;
+      const take = (track) =>
+        track && {
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          audio: audio[track.id],
+        };
+      const artist = a?.artist || b?.artist || edition.artist;
+      Object.assign(draft.value, {
+        a: a?.title || '',
+        b: b?.title || '',
+        artist,
+        artistB: b?.artist && b.artist !== artist ? b.artist : '',
+        label: edition.label,
+        year: edition.year,
+        catalog: StudioCatalog.normalize({
+          releaseId: edition.id,
+          front: edition.front,
+          a: take(a),
+          b: take(b),
+        }),
+      });
+      catalogBusy.value = false;
+      catalogMessage.value = unavailable
+        ? 'Datos importados. No se pudo consultar el audio abierto.'
+        : 'Datos importados. Revísalos antes de guardar.';
+    }
+    const libraryHasCatalog = computed(() => cards.value.some((card) => card.catalog));
+    const playingCatalog = ref(null);
+    const catalogAudio = ref(null);
+    watch(playingCatalog, () => catalogAudio.value?.pause(), { flush: 'sync' });
+    function playCatalog(record, side) {
+      const audio = StudioCatalog.mediaFor(record, side);
+      if (!audio) return;
+      if (playingCatalog.value?.id === record.id && playingCatalog.value?.side === side) {
+        playingCatalog.value = null;
+        return;
+      }
+      playingCatalog.value = { ...audio, id: record.id, side, title: record[side] };
+      Vue.nextTick(() => catalogAudio.value?.play()?.catch(() => {}));
+    }
+    function catalogPlaybackError() {
+      notify('No se pudo reproducir el archivo. Prueba en Wikimedia Commons.');
+    }
+    watch([view, activeCollection], () => (playingCatalog.value = null));
+    watch(pagedCatalogRecord, (audio) => {
+      if (playingCatalog.value && audio?.url !== playingCatalog.value.url)
+        playingCatalog.value = null;
+    });
+    function pagedCatalogRecord() {
+      const playing = playingCatalog.value;
+      const record = playing && cards.value.find((card) => card.id === playing.id);
+      return record ? StudioCatalog.mediaFor(record, playing.side) : null;
+    }
     // El formulario habitual edita la posición sin alterar los textos del vinilo.
     const editorOriginal = computed(() => {
       if (editorContext.value !== 'composition' || editorMode.value !== 'edit') return null;
@@ -2016,7 +2160,9 @@ createApp({
           const content = Object.fromEntries(
             columns.map((column) => [column.key, draft.value[column.key]]),
           );
-          Object.assign(original, content, appearanceOf(draft.value));
+          Object.assign(original, content, appearanceOf(draft.value), {
+            catalog: draft.value.catalog && StudioCatalog.normalize(draft.value.catalog),
+          });
         }
         selected.value = original.id;
         selectedItemId.value = item?.id || null;
@@ -3385,6 +3531,23 @@ createApp({
       maxPaperSize,
       columnKeys,
       visibleColumns,
+      catalogTitle,
+      catalogArtist,
+      catalogKind,
+      catalogResults,
+      catalogEdition,
+      catalogTrackA,
+      catalogTrackB,
+      catalogBusy,
+      catalogMessage,
+      searchCatalog,
+      selectCatalogEdition,
+      applyCatalogEdition,
+      libraryHasCatalog,
+      playingCatalog,
+      catalogAudio,
+      playCatalog,
+      catalogPlaybackError,
       mobileArtist,
       openStyleAll,
       shuffleStyles,
@@ -3678,6 +3841,7 @@ createApp({
   )
   .component('genre-select', globalThis.StudioComponents.GenreSelect)
   .component('record-fields', globalThis.StudioComponents.RecordFields)
+  .component('catalog-media', globalThis.StudioComponents.CatalogMedia)
   .component('font-picker', globalThis.StudioComponents.FontPicker)
   .component('color-picker', globalThis.StudioComponents.ColorPicker)
   .component('template-designer', globalThis.StudioComponents.TemplateDesigner)
