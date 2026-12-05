@@ -2802,6 +2802,15 @@ label select {
   object-fit: contain;
   border-radius: 4px;
 }
+.catalog-media select {
+  max-width: 100%;
+}
+.catalog-media .row-icon:disabled {
+  opacity: 0.45;
+}
+.catalog-search img {
+  object-fit: contain;
+}
 .catalog-media .row-icon {
   width: auto;
   min-width: 32px;
