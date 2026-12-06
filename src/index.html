@@ -768,7 +768,13 @@
                         "
                         class="catalog-search"
                       >
-                        <summary>Buscar en MusicBrainz</summary>
+                        <summary>
+                          {{
+                            catalogSources.discogs || !catalogSources.musicbrainz
+                              ? 'Buscar en catálogos'
+                              : 'Buscar en MusicBrainz'
+                          }}
+                        </summary>
                         <div class="catalog-search-fields" @keydown.enter.prevent="searchCatalog()">
                           <label
                             >Qué buscas
@@ -796,12 +802,28 @@
                             Buscar
                           </button>
                         </div>
+                        <p
+                          v-if="catalogResults.some((release) => release.id.startsWith('discogs:'))"
+                          class="small-muted"
+                        >
+                          <a
+                            href="https://www.discogs.com/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            >Data provided by Discogs</a
+                          >
+                        </p>
                         <p v-if="catalogBusy || catalogMessage" class="small-muted" role="status">
                           {{
                             catalogCorrection
-                              ? 'Resultados para ' + catalogCorrection
-                              : catalogMessage || 'Consultando MusicBrainz…'
+                              ? (catalogSources.discogs ? 'MusicBrainz · ' : '') +
+                                'Resultados para ' +
+                                catalogCorrection
+                              : catalogMessage || (catalogBusy ? 'Consultando catálogos…' : '')
                           }}
+                        </p>
+                        <p v-if="catalogFailures.length" class="small-muted" role="status">
+                          Fuentes sin respuesta: {{ catalogFailures.join(', ') }}.
                         </p>
                         <button
                           v-if="catalogCorrection"
@@ -845,7 +867,7 @@
                         <div
                           v-if="catalogResults.length"
                           class="source-record-list catalog-results"
-                          aria-label="Ediciones de MusicBrainz"
+                          aria-label="Ediciones del catálogo"
                         >
                           <button
                             v-for="release in catalogResults"
@@ -856,9 +878,8 @@
                             @click="selectCatalogEdition(release.id)"
                           >
                             <img
-                              :src="
-                                'https://coverartarchive.org/release/' + release.id + '/front-250'
-                              "
+                              v-if="catalogResultCover(release)"
+                              :src="catalogResultCover(release)"
                               :alt="'Carátula de ' + release.title"
                               width="56"
                               height="56"
@@ -871,7 +892,13 @@
                               }}{{ release.artist ? ' · ' + release.artist : '' }}</strong
                             >
                             <small>{{
-                              [release.format, release.date, release.country, release.reference]
+                              [
+                                release.id.startsWith('discogs:') ? 'Discogs' : 'MusicBrainz',
+                                release.format,
+                                release.date,
+                                release.country,
+                                release.reference,
+                              ]
                                 .filter(Boolean)
                                 .join(' · ')
                             }}</small>
@@ -879,13 +906,9 @@
                         </div>
                         <template v-if="catalogEdition">
                           <img
-                            v-if="catalogEdition.front"
+                            v-if="catalogResultCover(catalogEdition)"
                             :key="catalogEdition.id"
-                            :src="
-                              'https://coverartarchive.org/release/' +
-                              catalogEdition.id +
-                              '/front-250'
-                            "
+                            :src="catalogResultCover(catalogEdition)"
                             width="96"
                             height="96"
                             alt="Carátula de la edición seleccionada"
@@ -2283,10 +2306,39 @@
               <!-- Ajustes de jukeboxes y mantenimiento. -->
               <template v-if="view === 'settings'"
                 ><section class="panel settings">
-                  <label>
-                    <input type="checkbox" v-model="settings.externalCatalog" />
-                    Catálogo externo
-                  </label>
+                  <h2>Fuentes de búsqueda</h2>
+                  <div class="catalog-settings">
+                    <label class="catalog-setting-toggle">
+                      <input type="checkbox" role="switch" v-model="settings.externalCatalog" />
+                      Catálogo externo
+                    </label>
+                    <label class="catalog-setting-toggle">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        v-model="settings.musicBrainzEnabled"
+                        :disabled="!settings.externalCatalog"
+                      />
+                      MusicBrainz
+                    </label>
+                    <label class="catalog-setting-toggle">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        v-model="settings.discogsEnabled"
+                        :disabled="!settings.externalCatalog"
+                      />
+                      Discogs
+                    </label>
+                    <label v-if="catalogSources.discogs" class="catalog-setting-endpoint">
+                      Servicio Discogs
+                      <input
+                        type="url"
+                        v-model.trim="settings.discogsEndpoint"
+                        placeholder="https://…"
+                      />
+                    </label>
+                  </div>
                   <h2>Ajustes de la jukebox</h2>
                   <div class="manager-row jukebox-manager">
                     <label class="composition-select">
