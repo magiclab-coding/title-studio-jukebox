@@ -1,6 +1,6 @@
 # 7.47.1
 
-- Discogs se puede añadir como fuente opcional mediante un servicio configurado en Ajustes. Incluye carátulas en los resultados, filtro de 7″ y selección de pistas.
+- Desde Fuentes de búsqueda en Ajustes puedes activar MusicBrainz y Discogs por separado. El buscador consulta las fuentes activas en paralelo y muestra su procedencia junto a la carátula. Discogs requiere configurar su servicio.
 
 # 7.47.0
 

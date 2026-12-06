@@ -844,6 +844,8 @@ createApp({
       holderMask: false,
       externalCatalog: false,
       discogsEndpoint: '',
+      musicBrainzEnabled: true,
+      discogsEnabled: false,
       rpm: '45 RPM',
       paper: 'A4',
       paperWidth: 210,
@@ -1377,7 +1379,10 @@ createApp({
       editorSource = ref(null);
     // La búsqueda externa prepara el mismo borrador que el alta manual.
     const catalogTitle = ref('');
-    const catalogSource = ref('musicbrainz');
+    const catalogSources = computed(() => ({
+      musicbrainz: settings.value.externalCatalog && settings.value.musicBrainzEnabled,
+      discogs: settings.value.externalCatalog && settings.value.discogsEnabled,
+    }));
     const catalogResultCover = (release) => StudioCatalog.resultCover(release);
     const catalogSevenOnly = ref(true);
     const catalogResults = ref([]);
@@ -1388,6 +1393,7 @@ createApp({
     const catalogMessage = ref('');
     const catalogSuggestions = ref([]);
     const catalogCorrection = ref('');
+    const catalogFailures = ref([]);
     let suggestionTimer;
     let suggestionRequest = 0;
     function clearSuggestions() {
@@ -1400,13 +1406,13 @@ createApp({
     function resetCatalog() {
       catalogRequest++;
       catalogTitle.value = '';
-      catalogSource.value = 'musicbrainz';
       catalogSevenOnly.value = true;
       catalogResults.value = [];
       catalogEdition.value = null;
       catalogTrackA.value = catalogTrackB.value = '';
       catalogMessage.value = '';
       catalogCorrection.value = '';
+      catalogFailures.value = [];
       clearSuggestions();
       catalogBusy.value = false;
     }
@@ -1418,13 +1424,13 @@ createApp({
       if (
         !editorDialog.value ||
         !settings.value.externalCatalog ||
-        catalogSource.value !== 'musicbrainz' ||
+        !catalogSources.value.musicbrainz ||
         input.trim().length < 3
       )
         return;
       const request = suggestionRequest;
       const active = () =>
-        request === suggestionRequest && settings.value.externalCatalog && editorDialog.value;
+        request === suggestionRequest && catalogSources.value.musicbrainz && editorDialog.value;
       suggestionTimer = setTimeout(async () => {
         const update = (suggestions) => {
           if (active() && !catalogBusy.value)
@@ -1444,6 +1450,7 @@ createApp({
       catalogCorrection.value = '';
       catalogBusy.value = true;
       catalogMessage.value = '';
+      catalogFailures.value = [];
       catalogResults.value = [];
       catalogEdition.value = null;
       try {
@@ -1451,64 +1458,64 @@ createApp({
           request === catalogRequest &&
           settings.value.externalCatalog &&
           catalogTitle.value.trim() === input;
-        if (catalogSource.value === 'discogs') {
-          const results = await StudioCatalog.searchDiscogs(
-            settings.value.discogsEndpoint,
-            input,
-            catalogSevenOnly.value,
-          );
-          if (!active()) return;
-          catalogResults.value = results;
-          catalogMessage.value = results.length
-            ? ''
-            : 'Sin resultados. Prueba con menos palabras o amplía el formato.';
-          return;
-        }
-        const run = (value) =>
-          StudioCatalog.contextualSearch(value, catalogSevenOnly.value, active, true);
-        let { results, description } = await run(chosen || input);
-        if (!literal && !chosen && !results.length && active()) {
-          const candidates = await StudioCatalog.suggest(input, active).catch(() => []);
-          const options = candidates.filter(
-            (item) => catalogText(item.value) !== catalogText(input),
-          );
-          const bestDistance = options[0]?.distance;
-          const corrections = new Map(
-            options
-              .filter((item) => item.distance === bestDistance)
-              .map((item) => {
-                const value = item.distance === 0 ? item.value : item.correction || item.value;
-                return [catalogText(value), value];
-              }),
-          );
-          if (bestDistance <= 1 && corrections.size === 1) {
-            const value = corrections.values().next().value;
-            const corrected = await run(value);
-            if (corrected.results.length && active()) {
-              ({ results, description } = corrected);
-              catalogCorrection.value = value;
-            }
-          }
-          if (active() && !results.length) catalogSuggestions.value = options;
-          if (!options.length && !results.length && active())
-            ({ results, description } = await StudioCatalog.contextualSearch(
-              input,
-              catalogSevenOnly.value,
-              active,
-            ));
-        }
+        const format = catalogSevenOnly.value;
+        const tasks = [];
+        if (catalogSources.value.musicbrainz)
+          tasks.push([
+            'MusicBrainz',
+            searchMusicBrainz(chosen || input, literal || Boolean(chosen), format, active),
+          ]);
+        if (catalogSources.value.discogs)
+          tasks.push([
+            'Discogs',
+            StudioCatalog.searchDiscogs(settings.value.discogsEndpoint, chosen || input, format),
+          ]);
+        const responses = await Promise.allSettled(tasks.map(([, result]) => result));
         if (!active()) return;
-        catalogResults.value = results;
-        catalogMessage.value = results.length
-          ? 'Búsqueda: ' + description
-          : 'Sin resultados. Prueba con menos palabras o amplía el formato.';
-      } catch {
-        if (request === catalogRequest)
-          catalogMessage.value =
-            'El catálogo no respondió. Puedes reintentar o introducir el disco a mano.';
+        catalogResults.value = responses.flatMap((response) =>
+          response.status === 'fulfilled' ? response.value : [],
+        );
+        catalogFailures.value = tasks
+          .filter((_, index) => responses[index].status === 'rejected')
+          .map(([name]) => name);
+        if (!catalogResults.value.length) {
+          catalogMessage.value = !tasks.length
+            ? 'Activa una fuente en Ajustes.'
+            : 'Sin resultados. Prueba con menos palabras o amplía el formato.';
+        }
       } finally {
         if (request === catalogRequest) catalogBusy.value = false;
       }
+    }
+    async function searchMusicBrainz(input, literal, format, active) {
+      const run = (value) => StudioCatalog.contextualSearch(value, format, active, true);
+      let { results, description } = await run(input);
+      if (!literal && !results.length && active()) {
+        const candidates = await StudioCatalog.suggest(input, active).catch(() => []);
+        const options = candidates.filter((item) => catalogText(item.value) !== catalogText(input));
+        const bestDistance = options[0]?.distance;
+        const corrections = new Map(
+          options
+            .filter((item) => item.distance === bestDistance)
+            .map((item) => {
+              const value = item.distance === 0 ? item.value : item.correction || item.value;
+              return [catalogText(value), value];
+            }),
+        );
+        if (bestDistance <= 1 && corrections.size === 1) {
+          const value = corrections.values().next().value;
+          const corrected = await run(value);
+          if (corrected.results.length && active()) {
+            ({ results, description } = corrected);
+            catalogCorrection.value = value;
+          }
+        }
+        if (active() && !results.length) catalogSuggestions.value = options;
+        if (!options.length && !results.length && active())
+          ({ results, description } = await StudioCatalog.contextualSearch(input, format, active));
+      }
+      if (active() && results.length) catalogMessage.value = 'Búsqueda: ' + description;
+      return results;
     }
     async function selectCatalogEdition(id) {
       if (catalogBusy.value) return;
@@ -1596,7 +1603,7 @@ createApp({
     const catalogKey = (card) =>
       JSON.stringify([card.id, card.a, card.b, card.artist, card.artistB, card.year, card.label]);
     const pendingDiscs = computed(() =>
-      settings.value.externalCatalog && view.value === 'collection'
+      catalogSources.value.musicbrainz && view.value === 'collection'
         ? cards.value.filter(
             (card) =>
               !card.catalog?.audioChecked && (card.a || card.b) && (card.artist || card.artistB),
@@ -3773,9 +3780,9 @@ createApp({
       columnKeys,
       visibleColumns,
       catalogTitle,
-      catalogSource,
+      catalogSources,
+      catalogFailures,
       catalogResultCover,
-      clearSuggestions,
       catalogSuggestions,
       catalogCorrection,
       catalogResults,

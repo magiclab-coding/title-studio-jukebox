@@ -770,7 +770,7 @@
                       >
                         <summary>
                           {{
-                            settings.discogsEndpoint
+                            catalogSources.discogs || !catalogSources.musicbrainz
                               ? 'Buscar en catálogos'
                               : 'Buscar en MusicBrainz'
                           }}
@@ -786,18 +786,6 @@
                           </label>
                         </div>
                         <div class="catalog-search-fields">
-                          <label v-if="settings.discogsEndpoint"
-                            >Fuente
-                            <select
-                              v-model="catalogSource"
-                              aria-label="Fuente"
-                              :disabled="catalogBusy"
-                              @change="clearSuggestions()"
-                            >
-                              <option value="musicbrainz">MusicBrainz</option>
-                              <option value="discogs">Discogs</option>
-                            </select>
-                          </label>
                           <label
                             >Formato
                             <select v-model="catalogSevenOnly">
@@ -814,7 +802,10 @@
                             Buscar
                           </button>
                         </div>
-                        <p v-if="catalogSource === 'discogs'" class="small-muted">
+                        <p
+                          v-if="catalogResults.some((release) => release.id.startsWith('discogs:'))"
+                          class="small-muted"
+                        >
                           <a
                             href="https://www.discogs.com/"
                             target="_blank"
@@ -825,9 +816,14 @@
                         <p v-if="catalogBusy || catalogMessage" class="small-muted" role="status">
                           {{
                             catalogCorrection
-                              ? 'Resultados para ' + catalogCorrection
-                              : catalogMessage || 'Consultando MusicBrainz…'
+                              ? (catalogSources.discogs ? 'MusicBrainz · ' : '') +
+                                'Resultados para ' +
+                                catalogCorrection
+                              : catalogMessage || (catalogBusy ? 'Consultando catálogos…' : '')
                           }}
+                        </p>
+                        <p v-if="catalogFailures.length" class="small-muted" role="status">
+                          Fuentes sin respuesta: {{ catalogFailures.join(', ') }}.
                         </p>
                         <button
                           v-if="catalogCorrection"
@@ -896,7 +892,13 @@
                               }}{{ release.artist ? ' · ' + release.artist : '' }}</strong
                             >
                             <small>{{
-                              [release.format, release.date, release.country, release.reference]
+                              [
+                                release.id.startsWith('discogs:') ? 'Discogs' : 'MusicBrainz',
+                                release.format,
+                                release.date,
+                                release.country,
+                                release.reference,
+                              ]
                                 .filter(Boolean)
                                 .join(' · ')
                             }}</small>
@@ -2304,18 +2306,39 @@
               <!-- Ajustes de jukeboxes y mantenimiento. -->
               <template v-if="view === 'settings'"
                 ><section class="panel settings">
-                  <label>
-                    <input type="checkbox" v-model="settings.externalCatalog" />
-                    Catálogo externo
-                  </label>
-                  <label v-if="settings.externalCatalog">
-                    Servicio Discogs (opcional)
-                    <input
-                      type="url"
-                      v-model.trim="settings.discogsEndpoint"
-                      placeholder="https://…"
-                    />
-                  </label>
+                  <h2>Fuentes de búsqueda</h2>
+                  <div class="catalog-settings">
+                    <label class="catalog-setting-toggle">
+                      <input type="checkbox" role="switch" v-model="settings.externalCatalog" />
+                      Catálogo externo
+                    </label>
+                    <label class="catalog-setting-toggle">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        v-model="settings.musicBrainzEnabled"
+                        :disabled="!settings.externalCatalog"
+                      />
+                      MusicBrainz
+                    </label>
+                    <label class="catalog-setting-toggle">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        v-model="settings.discogsEnabled"
+                        :disabled="!settings.externalCatalog"
+                      />
+                      Discogs
+                    </label>
+                    <label v-if="catalogSources.discogs" class="catalog-setting-endpoint">
+                      Servicio Discogs
+                      <input
+                        type="url"
+                        v-model.trim="settings.discogsEndpoint"
+                        placeholder="https://…"
+                      />
+                    </label>
+                  </div>
                   <h2>Ajustes de la jukebox</h2>
                   <div class="manager-row jukebox-manager">
                     <label class="composition-select">

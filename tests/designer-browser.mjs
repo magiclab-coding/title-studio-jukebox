@@ -113,6 +113,7 @@ try {
               query.includes('artist:"queen"') ||
               query.includes('artist:"elvis"') ||
               query.includes('artist:"elvis presley"') ||
+              query.includes('artist:"artista discogs"') ||
               query.includes('release:ts ') ||
               (query.includes('tag:"soul"') && query.includes('date:1979*')),
           );
@@ -219,7 +220,7 @@ try {
         .locator('.icon-rail')
         .getByRole('button', { name: 'Ajustes', exact: true })
         .click();
-      const catalogToggle = page.getByRole('checkbox', { name: 'Catálogo externo' });
+      const catalogToggle = page.getByRole('switch', { name: 'Catálogo externo' });
       assert.equal(await catalogToggle.isChecked(), false);
       await catalogToggle.check();
       await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
@@ -377,14 +378,19 @@ try {
         .locator('.icon-rail')
         .getByRole('button', { name: 'Ajustes', exact: true })
         .click();
-      await page.getByLabel('Servicio Discogs (opcional)').fill('https://discogs.example.test');
+      await page.getByRole('switch', { name: 'Discogs', exact: true }).check();
+      await page.getByLabel('Servicio Discogs').fill('https://discogs.example.test');
+      await page.locator('.settings').screenshot({
+        path: `.test-artifacts/fuentes-configuracion-${width}.png`,
+        animations: 'disabled',
+      });
       await page.locator('.icon-rail').getByRole('button', { name: 'Discos', exact: true }).click();
       await page.getByRole('button', { name: 'Añadir disco', exact: true }).click();
       await dialog.getByText('Buscar en catálogos', { exact: true }).click();
-      await dialog.getByLabel('Fuente', { exact: true }).selectOption('discogs');
       await input.fill('Artista Discogs');
       await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
       await dialog.getByRole('img', { name: 'Carátula de Vinilo de prueba Discogs' }).waitFor();
+      await dialog.getByRole('img', { name: 'Carátula de Sencillo de prueba' }).waitFor();
       assert.equal(await dialog.getByText('CD de prueba').count(), 0);
       await dialog.screenshot({
         path: `.test-artifacts/discogs-${width}.png`,
@@ -396,6 +402,12 @@ try {
         await dialog.getByLabel('Canción A', { exact: true }).inputValue(),
         'Cara A Discogs',
       );
+      await page.route('https://discogs.example.test/search?**', (route) =>
+        route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' } }),
+      );
+      await dialog.getByRole('button', { name: 'Buscar', exact: true }).click();
+      await dialog.getByText('Fuentes sin respuesta: Discogs.').waitFor();
+      await dialog.getByRole('img', { name: 'Carátula de Sencillo de prueba' }).waitFor();
       assert.deepEqual(errors, [], 'Sin errores en el catálogo abierto');
     } finally {
       await page.close();

@@ -1613,6 +1613,29 @@ textarea {
 .settings-release {
   margin-top: 24px;
 }
+.catalog-settings {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 24px;
+}
+.settings .catalog-setting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-height: 36px;
+}
+.settings .catalog-setting-toggle input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+}
+.settings .catalog-setting-endpoint {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
 .jukebox-form {
   display: grid;
   gap: 14px;
