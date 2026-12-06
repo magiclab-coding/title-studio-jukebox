@@ -40,7 +40,13 @@ La PR `develop` → `main` ejecuta todas las comprobaciones. La fusión en
 
 Los datos de localhost son independientes de los de GitHub Pages. Para llevar tus discos y composiciones a local, exporta Guardar todo en producción e importa ese JSON en local. No borres datos del navegador para actualizar el programa.
 
-# Servicio opcional de Discogs
+## Servicio opcional de Discogs
+
+### Vercel
+
+Importa el repositorio y selecciona `services/discogs` como directorio raíz. Usa el preset **Other** y configura `DISCOGS_TOKEN` como variable sensible y `DISCOGS_ORIGIN` con el origen exacto de la aplicación (por ejemplo, `https://magiclab-coding.github.io`). Tras desplegar, configura la URL HTTPS del proyecto de Vercel como **Servicio Discogs** en Ajustes.
+
+### Servidor Node.js
 
 Ejecuta `node scripts/discogs-server.mjs` en un servidor Node.js 24 con `DISCOGS_TOKEN` como secreto y `DISCOGS_ORIGIN` como origen exacto de la aplicación (por ejemplo, `https://magiclab-coding.github.io`). El proceso escucha en `127.0.0.1:8788`, configurable mediante `DISCOGS_PORT`. Expón el servicio mediante HTTPS y configura su dirección en **Ajustes → Catálogo externo → Servicio Discogs**.
 
