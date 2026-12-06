@@ -48,7 +48,11 @@ globalThis.StudioCatalog = (() => {
       credit: text(audio.credit),
     };
   }
+  const discogsId = (value) => /^discogs:[1-9]\d{0,11}$/.test(value || '');
+  const discogsCover = (value) => safeUrl(value, 'i.discogs.com')?.href || '';
   function normalize(record) {
+    if (discogsId(record?.releaseId))
+      return { releaseId: record.releaseId, image: discogsCover(record.image), audioChecked: true };
     if (!id(record?.releaseId)) return undefined;
     const catalog = { releaseId: record.releaseId, front: record.front === true };
     if (record.audioChecked) catalog.audioChecked = true;
@@ -66,11 +70,70 @@ globalThis.StudioCatalog = (() => {
     return catalog;
   }
   const cover = (catalog) =>
-    catalog?.front && id(catalog.releaseId)
-      ? 'https://coverartarchive.org/release/' + catalog.releaseId + '/front-250'
-      : '';
+    discogsId(catalog?.releaseId)
+      ? discogsCover(catalog.image)
+      : catalog?.front && id(catalog.releaseId)
+        ? 'https://coverartarchive.org/release/' + catalog.releaseId + '/front-250'
+        : '';
   const releaseLink = (catalog) =>
-    id(catalog?.releaseId) ? musicBrainz + '/release/' + catalog.releaseId : '';
+    discogsId(catalog?.releaseId)
+      ? 'https://www.discogs.com/release/' + catalog.releaseId.slice(8)
+      : id(catalog?.releaseId)
+        ? musicBrainz + '/release/' + catalog.releaseId
+        : '';
+  function resultCover(result) {
+    return cover({ releaseId: result.id, front: result.front !== false, image: result.image });
+  }
+  async function discogsRequest(endpoint, path, params) {
+    const base = new URL(endpoint);
+    if (base.protocol !== 'https:' || base.username || base.password)
+      throw Error('Configura una dirección HTTPS para Discogs');
+    return json(base.href.replace(/\/+$/, '') + path, params, { Accept: 'application/json' });
+  }
+  async function searchDiscogs(endpoint, input, sevenOnly) {
+    const data = await discogsRequest(endpoint, '/search', {
+      q: text(input),
+      seven: sevenOnly ? '1' : '0',
+    });
+    return (data.results || [])
+      .filter(
+        (row) =>
+          discogsId('discogs:' + row.id) &&
+          (!sevenOnly || (row.format?.includes('Vinyl') && row.format.includes('7"'))),
+      )
+      .map((row) => ({
+        id: 'discogs:' + row.id,
+        title: text(row.title),
+        image: discogsCover(row.cover_image || row.thumb),
+        format: (row.format || []).slice(0, 3).join(' · '),
+        date: text(row.year),
+        country: text(row.country),
+        reference: text(row.catno),
+      }));
+  }
+  async function discogsEdition(endpoint, releaseId, image) {
+    if (!discogsId(releaseId)) throw Error('Edición no válida');
+    const data = await discogsRequest(endpoint, '/releases/' + releaseId.slice(8), {});
+    const artists = (items) =>
+      (items || []).map((item) => text(item.name).replace(/ \(\d+\)$/, '')).join(' / ');
+    const artist = artists(data.artists);
+    return {
+      id: releaseId,
+      artist,
+      image: discogsCover(data.images?.[0]?.uri) || image,
+      label: text(data.labels?.[0]?.name),
+      year: data.year ? String(data.year) : '',
+      tracks: (data.tracklist || [])
+        .filter((track) => track.type_ === 'track' && text(track.title))
+        .map((track, i) => ({
+          key: String(i),
+          title: text(track.title),
+          position: text(track.position),
+          artist: artists(track.artists) || artist,
+          medium: 1,
+        })),
+    };
+  }
   function mediaFor(record, side) {
     const take = record.catalog?.[side];
     if (
@@ -587,6 +650,9 @@ globalThis.StudioCatalog = (() => {
   return {
     normalize,
     cover,
+    resultCover,
+    searchDiscogs,
+    discogsEdition,
     releaseLink,
     mediaFor,
     search,

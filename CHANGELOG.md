@@ -1,3 +1,7 @@
+# 7.47.1
+
+- Discogs se puede añadir como fuente opcional mediante un servicio configurado en Ajustes. Incluye carátulas en los resultados, filtro de 7″ y selección de pistas.
+
 # 7.47.0
 
 - El catálogo ignora mayúsculas y espacios sobrantes. Sugiere nombres completos a partir de fragmentos y agrupa las correcciones que coinciden en la misma palabra.

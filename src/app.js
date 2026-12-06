@@ -843,6 +843,7 @@ createApp({
       jukeboxModel: '',
       holderMask: false,
       externalCatalog: false,
+      discogsEndpoint: '',
       rpm: '45 RPM',
       paper: 'A4',
       paperWidth: 210,
@@ -1376,6 +1377,8 @@ createApp({
       editorSource = ref(null);
     // La búsqueda externa prepara el mismo borrador que el alta manual.
     const catalogTitle = ref('');
+    const catalogSource = ref('musicbrainz');
+    const catalogResultCover = (release) => StudioCatalog.resultCover(release);
     const catalogSevenOnly = ref(true);
     const catalogResults = ref([]);
     const catalogEdition = ref(null);
@@ -1397,6 +1400,7 @@ createApp({
     function resetCatalog() {
       catalogRequest++;
       catalogTitle.value = '';
+      catalogSource.value = 'musicbrainz';
       catalogSevenOnly.value = true;
       catalogResults.value = [];
       catalogEdition.value = null;
@@ -1411,7 +1415,13 @@ createApp({
     watch(catalogTitle, (input) => {
       clearSuggestions();
       catalogCorrection.value = '';
-      if (!editorDialog.value || !settings.value.externalCatalog || input.trim().length < 3) return;
+      if (
+        !editorDialog.value ||
+        !settings.value.externalCatalog ||
+        catalogSource.value !== 'musicbrainz' ||
+        input.trim().length < 3
+      )
+        return;
       const request = suggestionRequest;
       const active = () =>
         request === suggestionRequest && settings.value.externalCatalog && editorDialog.value;
@@ -1441,6 +1451,19 @@ createApp({
           request === catalogRequest &&
           settings.value.externalCatalog &&
           catalogTitle.value.trim() === input;
+        if (catalogSource.value === 'discogs') {
+          const results = await StudioCatalog.searchDiscogs(
+            settings.value.discogsEndpoint,
+            input,
+            catalogSevenOnly.value,
+          );
+          if (!active()) return;
+          catalogResults.value = results;
+          catalogMessage.value = results.length
+            ? ''
+            : 'Sin resultados. Prueba con menos palabras o amplía el formato.';
+          return;
+        }
         const run = (value) =>
           StudioCatalog.contextualSearch(value, catalogSevenOnly.value, active, true);
         let { results, description } = await run(chosen || input);
@@ -1482,7 +1505,7 @@ createApp({
       } catch {
         if (request === catalogRequest)
           catalogMessage.value =
-            'MusicBrainz no respondió. Puedes reintentar o introducir el disco a mano.';
+            'El catálogo no respondió. Puedes reintentar o introducir el disco a mano.';
       } finally {
         if (request === catalogRequest) catalogBusy.value = false;
       }
@@ -1493,10 +1516,16 @@ createApp({
       catalogBusy.value = true;
       catalogMessage.value = '';
       try {
-        const edition = await StudioCatalog.edition(
-          id,
-          () => request === catalogRequest && settings.value.externalCatalog,
-        );
+        const edition = id.startsWith('discogs:')
+          ? await StudioCatalog.discogsEdition(
+              settings.value.discogsEndpoint,
+              id,
+              catalogResults.value.find((row) => row.id === id)?.image,
+            )
+          : await StudioCatalog.edition(
+              id,
+              () => request === catalogRequest && settings.value.externalCatalog,
+            );
         if (!edition || request !== catalogRequest) return;
         catalogEdition.value = edition;
         const { tracks } = edition;
@@ -1551,6 +1580,7 @@ createApp({
         year: edition.year,
         catalog: StudioCatalog.normalize({
           releaseId: edition.id,
+          image: edition.image,
           audioChecked: !unavailable,
           front: edition.front,
           a: take(a),
@@ -3743,6 +3773,9 @@ createApp({
       columnKeys,
       visibleColumns,
       catalogTitle,
+      catalogSource,
+      catalogResultCover,
+      clearSuggestions,
       catalogSuggestions,
       catalogCorrection,
       catalogResults,
