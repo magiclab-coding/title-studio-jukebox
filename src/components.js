@@ -341,7 +341,7 @@ globalThis.StudioComponents = {
       },
     },
     template: `<div class="catalog-media">
-      <a v-if="href" :href="href" target="_blank" rel="noopener noreferrer" :aria-label="'Edición en MusicBrainz de ' + record.number">
+      <a v-if="href" :href="href" target="_blank" rel="noopener noreferrer" :aria-label="'Edición en ' + (href.includes('discogs.com') ? 'Discogs' : 'MusicBrainz') + ' de ' + record.number">
         <img v-if="cover" :src="cover" loading="lazy" decoding="async" width="38" height="38" alt="Carátula"
           @error="$event.target.hidden = true" />
         <span>Ficha</span>

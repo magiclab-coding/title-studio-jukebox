@@ -1,3 +1,7 @@
+# 7.48.0
+
+- Desde Fuentes de búsqueda en Ajustes puedes activar MusicBrainz y Discogs por separado. El buscador consulta las fuentes activas en paralelo y muestra su procedencia junto a la carátula. Discogs requiere configurar su servicio.
+
 # 7.47.0
 
 - El catálogo ignora mayúsculas y espacios sobrantes. Sugiere nombres completos a partir de fragmentos y agrupa las correcciones que coinciden en la misma palabra.
